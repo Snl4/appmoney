@@ -1,0 +1,48 @@
+import { addMonths, currentMonth } from "./dates";
+import type { PlanInput } from "./types";
+
+export function sampleInput(): PlanInput {
+  const start = currentMonth();
+  return {
+    settings: {
+      monthlyIncome: 62000,
+      cashOnHand: 25000,
+      bufferNow: 15000,
+      bufferTarget: 40000,
+      goal: "interest",
+      startMonth: start,
+    },
+    credits: [
+      { id: "c1", name: "Кредитна картка", balance: 48000, apr: 42, minPayment: 2400, dueDay: 5, prepayFeePct: 0 },
+      { id: "c2", name: "Споживчий кредит", balance: 135000, apr: 28, minPayment: 6200, dueDay: 15, prepayFeePct: 1 },
+      { id: "c3", name: "Розстрочка на техніку", balance: 21000, apr: 0, minPayment: 3500, dueDay: 20, prepayFeePct: 0 },
+      { id: "c4", name: "Автокредит", balance: 320000, apr: 17, minPayment: 9800, dueDay: 25, prepayFeePct: 2 },
+    ],
+    living: [
+      { id: "l1", name: "Оренда та комуналка", amount: 14000 },
+      { id: "l2", name: "Продукти", amount: 9000 },
+      { id: "l3", name: "Транспорт і зв'язок", amount: 3500 },
+      { id: "l4", name: "Інше щоденне", amount: 4500 },
+    ],
+    travel: [
+      { id: "t1", name: "Відпустка в Карпатах", amount: 18000, month: addMonths(start, 3), repeat: "once" },
+      { id: "t2", name: "Паливо на поїздки до родини", amount: 2500, month: start, repeat: "monthly" },
+    ],
+  };
+}
+
+export function emptyInput(): PlanInput {
+  return {
+    settings: {
+      monthlyIncome: 0,
+      cashOnHand: 0,
+      bufferNow: 0,
+      bufferTarget: 0,
+      goal: "interest",
+      startMonth: currentMonth(),
+    },
+    credits: [],
+    living: [],
+    travel: [],
+  };
+}

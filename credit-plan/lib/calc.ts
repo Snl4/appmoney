@@ -1,0 +1,442 @@
+import { addMonths, currentMonth, dueDate, monthDiff } from "./dates";
+import type {
+  BufferMode,
+  Candidate,
+  Credit,
+  EarlyPayoffScenario,
+  MonthRow,
+  Order,
+  PaymentLine,
+  PlanInput,
+  SimResult,
+  Strategy,
+  Warning,
+} from "./types";
+
+export const MAX_MONTHS = 120;
+const MIN_VIEW_MONTHS = 12;
+const WINDOW = 24;
+const LOOKAHEAD = 12;
+
+const r2 = (n: number) => Math.round(n * 100) / 100;
+const num = (n: unknown) => (typeof n === "number" && Number.isFinite(n) ? n : 0);
+
+export function livingTotal(input: PlanInput): number {
+  return input.living.reduce((s, l) => s + Math.max(0, num(l.amount)), 0);
+}
+
+export function travelInMonth(input: PlanInput, month: string): number {
+  let total = 0;
+  for (const t of input.travel) {
+    const amount = Math.max(0, num(t.amount));
+    if (t.repeat === "monthly") {
+      if (monthDiff(t.month, month) >= 0) total += amount;
+    } else if (t.month === month) {
+      total += amount;
+    }
+  }
+  return total;
+}
+
+export function totalDebt(credits: Credit[]): number {
+  return credits.reduce((s, c) => s + Math.max(0, num(c.balance)), 0);
+}
+
+export function totalMinPayments(credits: Credit[]): number {
+  return credits.reduce((s, c) => s + (c.balance > 0 ? Math.max(0, num(c.minPayment)) : 0), 0);
+}
+
+function orderCredits(order: Order, open: Credit[], balances: Record<string, number>): Credit[] {
+  const list = [...open];
+  switch (order) {
+    case "avalanche":
+      return list.sort((a, b) => b.apr - a.apr || balances[a.id] - balances[b.id]);
+    case "snowball":
+      return list.sort((a, b) => balances[a.id] - balances[b.id] || b.apr - a.apr);
+    case "cashflow":
+      return list.sort(
+        (a, b) =>
+          b.minPayment / Math.max(1, balances[b.id]) - a.minPayment / Math.max(1, balances[a.id]) ||
+          b.apr - a.apr,
+      );
+    default:
+      return list;
+  }
+}
+
+export function simulate(input: PlanInput, strategy: Strategy): SimResult {
+  const { settings } = input;
+  const start = settings.startMonth || currentMonth();
+  const credits = input.credits.filter((c) => num(c.balance) > 0);
+  const balances: Record<string, number> = {};
+  const closeIndex: Record<string, number | null> = {};
+  for (const c of input.credits) {
+    balances[c.id] = Math.max(0, num(c.balance));
+    closeIndex[c.id] = num(c.balance) > 0 ? null : 0;
+  }
+
+  const living = livingTotal(input);
+  const income = Math.max(0, num(settings.monthlyIncome));
+  let cash = Math.max(0, num(settings.cashOnHand));
+  let buffer = Math.max(0, num(settings.bufferNow));
+  let sink = 0;
+  const target = Math.max(0, num(settings.bufferTarget));
+
+  const months: MonthRow[] = [];
+  let totalInterest = 0;
+  let totalFees = 0;
+  let totalPaid = 0;
+  let shortfallTotal = 0;
+  let shortfallMonths = 0;
+  let bufferGap = 0;
+  let obligations24 = 0;
+  let debtFreeIndex: number | null = credits.length === 0 ? 0 : null;
+
+  for (let t = 0; t < MAX_MONTHS; t++) {
+    const debtStart = Object.values(balances).reduce((s, v) => s + v, 0);
+    if (debtStart <= 0.005 && t >= MIN_VIEW_MONTHS) break;
+
+    const month = addMonths(start, t);
+    const travel = travelInMonth(input, month);
+    const payments: PaymentLine[] = [];
+    const accrued: Record<string, number> = {};
+    let interestTotal = 0;
+    let minTotal = 0;
+
+    for (const c of credits) {
+      const bal = balances[c.id];
+      if (bal <= 0.005) continue;
+      const interest = r2((bal * Math.max(0, num(c.apr))) / 1200);
+      accrued[c.id] = interest;
+      const due = Math.min(Math.max(0, num(c.minPayment)), bal + interest);
+      minTotal += due;
+      interestTotal += interest;
+      payments.push({
+        creditId: c.id,
+        date: dueDate(month, c.dueDay),
+        interest,
+        principal: 0,
+        minPaid: r2(due),
+        extraPaid: 0,
+        fee: 0,
+        balanceAfter: bal + interest - due,
+        closed: false,
+      });
+    }
+
+    const inflow = income + (t === 0 ? cash : 0);
+    const available = inflow - living - travel - minTotal;
+    let shortfall = 0;
+    let surplus = 0;
+    if (available < 0) {
+      const need = -available;
+      const fromSink = Math.min(sink, need);
+      sink -= fromSink;
+      const fromBuffer = Math.min(buffer, need - fromSink);
+      buffer -= fromBuffer;
+      shortfall = r2(need - fromSink - fromBuffer);
+    } else {
+      surplus = available;
+    }
+
+    let toSink = 0;
+    if (strategy.order !== "minimum") {
+      let run = 0;
+      let worst = 0;
+      for (let j = 1; j <= LOOKAHEAD; j++) {
+        run += income - living - travelInMonth(input, addMonths(start, t + j)) - minTotal;
+        worst = Math.min(worst, run);
+      }
+      const sinkTarget = Math.ceil(-worst);
+      if (sink > sinkTarget) {
+        surplus += sink - sinkTarget;
+        sink = sinkTarget;
+      } else if (surplus > 0 && sink < sinkTarget) {
+        toSink = Math.min(surplus, sinkTarget - sink);
+        surplus -= toSink;
+        sink += toSink;
+      }
+    }
+
+    let toBuffer = 0;
+    if (surplus > 0 && strategy.order !== "minimum") {
+      const gap = Math.max(0, target - buffer);
+      if (strategy.bufferMode === "first") toBuffer = Math.min(surplus, gap);
+      else if (strategy.bufferMode === "half") toBuffer = Math.min(surplus * 0.5, gap);
+    } else if (surplus > 0) {
+      toBuffer = surplus;
+    }
+    let extraBudget = Math.floor(surplus - toBuffer);
+    if (strategy.order === "minimum") extraBudget = 0;
+
+    const openNow = credits.filter((c) => balances[c.id] + (accrued[c.id] ?? 0) > 0.005);
+    const afterMin: Record<string, number> = {};
+    for (const p of payments) afterMin[p.creditId] = Math.max(0, p.balanceAfter);
+    const ordered = orderCredits(strategy.order, openNow, afterMin);
+    let extraTotal = 0;
+    for (const c of ordered) {
+      if (extraBudget < 1) break;
+      const p = payments.find((x) => x.creditId === c.id)!;
+      const remaining = Math.max(0, p.balanceAfter);
+      if (remaining <= 0.005) continue;
+      const feeRate = Math.max(0, num(c.prepayFeePct)) / 100;
+      const maxGross = remaining * (1 + feeRate);
+      const gross = Math.min(extraBudget, maxGross);
+      const principal = gross / (1 + feeRate);
+      p.extraPaid = r2(gross);
+      p.fee = r2(gross - principal);
+      p.balanceAfter = Math.max(0, remaining - principal);
+      extraBudget -= gross;
+      extraTotal += gross;
+    }
+
+    const leftover = Math.max(0, extraBudget) + (surplus - toBuffer - Math.floor(surplus - toBuffer));
+    buffer += toBuffer + leftover;
+
+    let fees = 0;
+    for (const p of payments) {
+      p.principal = r2(p.minPaid + p.extraPaid - p.fee - p.interest);
+      balances[p.creditId] = p.balanceAfter < 0.005 ? 0 : r2(p.balanceAfter);
+      p.balanceAfter = balances[p.creditId];
+      if (p.balanceAfter === 0) {
+        p.closed = true;
+        if (closeIndex[p.creditId] === null) closeIndex[p.creditId] = t;
+      }
+      fees += p.fee;
+    }
+    payments.sort((a, b) => a.date.localeCompare(b.date));
+
+    const debtEnd = Object.values(balances).reduce((s, v) => s + v, 0);
+    if (debtEnd <= 0.005 && debtFreeIndex === null) debtFreeIndex = t;
+
+    totalInterest += interestTotal;
+    totalFees += fees;
+    totalPaid += minTotal + extraTotal;
+    if (shortfall > 0) {
+      shortfallTotal += shortfall;
+      shortfallMonths++;
+    }
+    if (t < WINDOW) {
+      bufferGap += Math.max(0, target - buffer);
+      obligations24 += minTotal;
+    }
+
+    months.push({
+      index: t,
+      month,
+      income: t === 0 ? inflow : income,
+      living,
+      travel,
+      minTotal: r2(minTotal),
+      extraTotal: r2(extraTotal),
+      interest: r2(interestTotal),
+      toBuffer: r2(toBuffer + leftover),
+      toSink: r2(toSink),
+      sinkEnd: r2(sink),
+      shortfall,
+      debtEnd: r2(debtEnd),
+      bufferEnd: r2(buffer),
+      leftover: r2(leftover),
+      payments,
+    });
+    cash = 0;
+    if (debtEnd <= 0.005 && t >= MIN_VIEW_MONTHS - 1) break;
+  }
+
+  const stuck = debtFreeIndex === null;
+  const result: SimResult = {
+    strategy,
+    months,
+    totalInterest: r2(totalInterest),
+    totalFees: r2(totalFees),
+    totalPaid: r2(totalPaid),
+    debtFreeIndex,
+    closeIndex,
+    shortfallTotal: r2(shortfallTotal),
+    shortfallMonths,
+    bufferGap: r2(bufferGap),
+    obligations24: r2(obligations24),
+    endBuffer: r2(buffer),
+    stuck,
+    score: 0,
+  };
+  result.score = scoreOf(result, input.settings.goal);
+  return result;
+}
+
+function scoreOf(r: SimResult, goal: PlanInput["settings"]["goal"]): number {
+  const cost = r.totalInterest + r.totalFees;
+  const stuckPenalty = r.stuck ? 1e9 : 0;
+  const shortfallPenalty = r.shortfallTotal * 5 + r.shortfallMonths * 1000;
+  let base: number;
+  switch (goal) {
+    case "buffer":
+      base = r.bufferGap * 0.12 + cost * 0.4;
+      break;
+    case "cash":
+      base = r.obligations24 * 0.18 + cost * 0.5 + r.bufferGap * 0.01;
+      break;
+    default:
+      base = cost + r.bufferGap * 0.004;
+  }
+  return base + stuckPenalty + shortfallPenalty;
+}
+
+const ORDER_LABEL: Record<Order, string> = {
+  avalanche: "Лавина (найвища ставка першою)",
+  snowball: "Сніжок (найменший залишок першим)",
+  cashflow: "Звільнення платежу (найбільший платіж на гривню боргу)",
+  minimum: "Лише обов'язкові платежі",
+};
+const ORDER_SHORT: Record<Order, string> = {
+  avalanche: "Лавина",
+  snowball: "Сніжок",
+  cashflow: "Вільний платіж",
+  minimum: "Мінімум",
+};
+const MODE_LABEL: Record<BufferMode, string> = {
+  first: "спершу подушка",
+  half: "подушка наполовину",
+  none: "все в борг",
+};
+
+export function strategyLabel(s: Strategy): string {
+  if (s.order === "minimum") return ORDER_LABEL.minimum;
+  return `${ORDER_LABEL[s.order]} · ${MODE_LABEL[s.bufferMode]}`;
+}
+
+export function strategyShort(s: Strategy): string {
+  if (s.order === "minimum") return ORDER_SHORT.minimum;
+  return `${ORDER_SHORT[s.order]} · ${MODE_LABEL[s.bufferMode]}`;
+}
+
+export function allStrategies(): Strategy[] {
+  const orders: Order[] = ["avalanche", "snowball", "cashflow"];
+  const modes: BufferMode[] = ["first", "half", "none"];
+  const list: Strategy[] = [{ id: "minimum", order: "minimum", bufferMode: "none" }];
+  for (const order of orders) for (const bufferMode of modes) list.push({ id: `${order}:${bufferMode}`, order, bufferMode });
+  return list;
+}
+
+export function buildCandidates(input: PlanInput): Candidate[] {
+  const sims = allStrategies().map((s) => simulate(input, s));
+  sims.sort((a, b) => a.score - b.score);
+  return sims.map((s, i) => ({
+    ...s,
+    rank: i + 1,
+    label: strategyLabel(s.strategy),
+    short: strategyShort(s.strategy),
+  }));
+}
+
+export function baselineMinimum(candidates: Candidate[]): Candidate | undefined {
+  return candidates.find((c) => c.strategy.order === "minimum");
+}
+
+export function creditInterestIfMinimum(c: Credit): number {
+  let bal = Math.max(0, num(c.balance));
+  const rate = Math.max(0, num(c.apr)) / 1200;
+  const min = Math.max(0, num(c.minPayment));
+  let total = 0;
+  for (let i = 0; i < MAX_MONTHS && bal > 0.005; i++) {
+    const interest = bal * rate;
+    if (min <= interest && min < bal + interest) return total + interest * (MAX_MONTHS - i);
+    total += interest;
+    bal = Math.max(0, bal + interest - Math.min(min, bal + interest));
+  }
+  return total;
+}
+
+export function earlyPayoffScenarios(input: PlanInput, best: Candidate): EarlyPayoffScenario[] {
+  const funds = Math.max(0, num(input.settings.cashOnHand)) + Math.max(0, num(input.settings.bufferNow));
+  return input.credits
+    .filter((c) => num(c.balance) > 0)
+    .map((c) => {
+      const fee = r2((Math.max(0, c.balance) * Math.max(0, num(c.prepayFeePct))) / 100);
+      const cost = r2(c.balance + fee);
+      const remainingInterest = r2(creditInterestIfMinimum(c));
+      const cashUsed = Math.min(cost, Math.max(0, num(input.settings.cashOnHand)));
+      const bufferUsed = Math.min(Math.max(0, cost - cashUsed), Math.max(0, num(input.settings.bufferNow)));
+      const affordable = cost <= funds + 0.001;
+      const after: PlanInput = {
+        ...input,
+        credits: input.credits.filter((x) => x.id !== c.id),
+        travel: affordable
+          ? input.travel
+          : [
+              ...input.travel,
+              {
+                id: "_payoff",
+                name: "Дострокове погашення",
+                amount: cost - funds,
+                month: input.settings.startMonth || currentMonth(),
+                repeat: "once" as const,
+              },
+            ],
+        settings: {
+          ...input.settings,
+          cashOnHand: Math.max(0, num(input.settings.cashOnHand) - cashUsed),
+          bufferNow: Math.max(0, num(input.settings.bufferNow) - bufferUsed),
+        },
+      };
+      const sim = simulate(after, best.strategy);
+      const baselineCost = best.totalInterest + best.totalFees;
+      const scenarioCost = sim.totalInterest + sim.totalFees + fee;
+      return {
+        creditId: c.id,
+        creditName: c.name,
+        cost,
+        fee,
+        remainingInterestIfMinimum: remainingInterest,
+        interestSaved: remainingInterest,
+        netSaving: r2(baselineCost - scenarioCost),
+        freedPerMonth: Math.max(0, num(c.minPayment)),
+        affordableNow: affordable,
+        feasible: sim.shortfallTotal === 0,
+        missing: affordable ? 0 : r2(cost - funds),
+        debtFreeIndexAfter: sim.debtFreeIndex,
+        planCloseIndex: best.closeIndex[c.id] ?? null,
+      };
+    })
+    .sort((a, b) => b.netSaving / Math.max(1, b.cost) - a.netSaving / Math.max(1, a.cost));
+}
+
+export function validate(input: PlanInput): Warning[] {
+  const w: Warning[] = [];
+  const { settings, credits } = input;
+  const living = livingTotal(input);
+  const mins = totalMinPayments(credits);
+  const income = num(settings.monthlyIncome);
+  if (income <= 0) w.push({ level: "danger", text: "Вкажіть щомісячний дохід — без нього план неможливий." });
+  if (income > 0 && income - living < mins) {
+    w.push({
+      level: "danger",
+      text: `Дохід мінус життєві витрати (${Math.round(income - living)} ₴) менший за обов'язкові платежі (${Math.round(mins)} ₴). Потрібно скоротити витрати або домовитися з банком про реструктуризацію.`,
+    });
+  }
+  for (const c of credits) {
+    if (c.balance > 0 && c.minPayment <= (c.balance * c.apr) / 1200) {
+      w.push({
+        level: "warn",
+        text: `Мінімальний платіж за «${c.name || "кредит"}» не покриває щомісячних відсотків — без додаткових внесків борг не зменшується.`,
+      });
+    }
+  }
+  return w;
+}
+
+export function hasPlanData(input: PlanInput): boolean {
+  return input.credits.some((c) => c.balance > 0) || input.settings.monthlyIncome > 0;
+}
+
+export function planSignature(input: PlanInput): string {
+  const s = JSON.stringify([
+    input.settings,
+    input.credits.map((c) => [c.name, c.balance, c.apr, c.minPayment, c.dueDay, c.prepayFeePct]),
+    input.living.map((l) => [l.name, l.amount]),
+    input.travel.map((t) => [t.name, t.amount, t.month, t.repeat]),
+  ]);
+  let h = 5381;
+  for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
+  return (h >>> 0).toString(36);
+}
