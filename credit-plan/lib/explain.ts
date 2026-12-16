@@ -1,5 +1,5 @@
 import { baselineMinimum, earlyPayoffScenarios, totalDebt, validate } from "./calc";
-import { addMonths, formatDayMonth, monthName, monthNameGen } from "./dates";
+import { addMonths, formatDate, formatDayMonth, monthDiff, monthName, monthNameGen } from "./dates";
 import { monthsText, uah } from "./format";
 import type { Candidate, PlanInput, Recommendation } from "./types";
 
@@ -34,7 +34,9 @@ export function firstMonthSteps(input: PlanInput, plan: Candidate, monthIndex = 
         p.extraPaid > 0
           ? p.minPaid > 0
             ? `обов'язковий ${uah(p.minPaid)} + дострокова частина ${uah(p.extraPaid)}${p.closed ? " — кредит закривається" : ""}`
-            : `повне закриття одним платежем${p.closed ? " — кредит закривається" : ""}`
+            : p.closed
+              ? "повне закриття одним платежем — кредит закривається"
+              : "дострокова частина (до першого планового платежу)"
           : `обов'язковий платіж${p.closed ? " — останній" : ""}`,
     }));
   return [...lines, ...reserve];
@@ -130,6 +132,12 @@ export function localRecommendation(
   const fullOnlyCredits = input.credits.filter((c) => c.fullPayoffOnly && c.balance > 0);
   for (const c of fullOnlyCredits) {
     const idx = best.closeIndex[c.id];
+    if (c.dueDate) {
+      const dl = Math.max(0, monthDiff(start, c.dueDate.slice(0, 7)));
+      if (idx === null || idx === undefined || idx > dl) {
+        risks.push(`Кредит «${c.name || "Кредит"}» не вдається закрити до ${formatDate(c.dueDate)} за такого бюджету — збільште доходи, скоротіть витрати або зсуньте дату.`);
+      }
+    }
     tips.push(
       `«${c.name || "Кредит"}» закривається лише повністю, без платежів за графіком: план відкладає на нього гроші${idx !== null && idx !== undefined ? ` і закриває у ${monthName(addMonths(start, idx))}` : ", але за такого бюджету закрити його не вдається"}.`,
     );

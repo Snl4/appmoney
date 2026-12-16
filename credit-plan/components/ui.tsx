@@ -65,6 +65,31 @@ export function NumField({
   );
 }
 
+export function DateField({
+  label,
+  value,
+  onChange,
+  hint,
+  min,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  hint?: string;
+  min?: string;
+}) {
+  const id = useId();
+  return (
+    <div className="field">
+      <label htmlFor={id}>{label}</label>
+      <div className="input-wrap">
+        <input id={id} type="date" value={value} min={min} max="2100-12-31" onChange={(e) => onChange(e.target.value)} />
+      </div>
+      {hint && <span className="hint">{hint}</span>}
+    </div>
+  );
+}
+
 export function TextField({ label, value, onChange, placeholder }: { label?: string; value: string; onChange: (v: string) => void; placeholder?: string }) {
   const id = useId();
   return (

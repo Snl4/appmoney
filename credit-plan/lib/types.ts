@@ -25,6 +25,7 @@ export interface Credit {
   dueDay: number;
   prepayFeePct: number;
   fullPayoffOnly: boolean;
+  dueDate?: string;
 }
 
 export interface LivingItem {

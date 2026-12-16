@@ -89,6 +89,8 @@ export function simulate(input: PlanInput, strategy: Strategy): SimResult {
   const { settings } = input;
   const start = settings.startMonth || currentMonth();
   const credits = input.credits.filter((c) => num(c.balance) > 0);
+  const dueMonthIdx = (c: Credit) => (c.dueDate ? Math.max(0, monthDiff(start, c.dueDate.slice(0, 7))) : 0);
+  const payDay = (c: Credit) => (c.dueDate ? Number(c.dueDate.slice(8, 10)) : c.dueDay);
   const balances: Record<string, number> = {};
   const closeIndex: Record<string, number | null> = {};
   for (const c of input.credits) {
@@ -134,12 +136,12 @@ export function simulate(input: PlanInput, strategy: Strategy): SimResult {
       if (bal <= 0.005) continue;
       const interest = r2((bal * Math.max(0, num(c.apr))) / 1200);
       accrued[c.id] = interest;
-      const due = c.fullPayoffOnly ? 0 : Math.min(Math.max(0, num(c.minPayment)), bal + interest);
+      const due = c.fullPayoffOnly || t < dueMonthIdx(c) ? 0 : Math.min(Math.max(0, num(c.minPayment)), bal + interest);
       minTotal += due;
       interestTotal += interest;
       payments.push({
         creditId: c.id,
-        date: dueDate(month, c.dueDay),
+        date: dueDate(month, payDay(c)),
         interest,
         principal: 0,
         minPaid: r2(due),
@@ -163,6 +165,24 @@ export function simulate(input: PlanInput, strategy: Strategy): SimResult {
       shortfall = r2(need - fromSink - fromBuffer);
     } else {
       surplus = available;
+    }
+
+    const potAdds: Record<string, number> = {};
+    let toPot = 0;
+    for (const c of credits) {
+      if (!c.fullPayoffOnly || !c.dueDate || surplus <= 0) continue;
+      const open = balances[c.id] + (accrued[c.id] ?? 0);
+      if (open <= 0.005) continue;
+      const left = Math.max(1, dueMonthIdx(c) - t + 1);
+      const feeRate = Math.max(0, num(c.prepayFeePct)) / 100;
+      const growth = Math.pow(1 + Math.max(0, num(c.apr)) / 1200, left - 1);
+      const need = Math.max(0, open * (1 + feeRate) * growth - (pots[c.id] ?? 0));
+      const add = Math.min(surplus, need / left);
+      if (add <= 0) continue;
+      surplus -= add;
+      pots[c.id] = (pots[c.id] ?? 0) + add;
+      potAdds[c.id] = (potAdds[c.id] ?? 0) + add;
+      toPot += add;
     }
 
     let toSink = 0;
@@ -198,8 +218,6 @@ export function simulate(input: PlanInput, strategy: Strategy): SimResult {
     const candidates = strategy.order === "minimum" ? openNow.filter((c) => c.fullPayoffOnly) : openNow;
     const ordered = orderCredits(strategy.order === "minimum" ? "avalanche" : strategy.order, candidates, afterMin);
     let extraTotal = 0;
-    const potAdds: Record<string, number> = {};
-    let toPot = 0;
     for (const c of ordered) {
       const p = payments.find((x) => x.creditId === c.id)!;
       const remaining = Math.max(0, p.balanceAfter);
@@ -218,7 +236,7 @@ export function simulate(input: PlanInput, strategy: Strategy): SimResult {
           pots[c.id] = 0;
         } else if (extraBudget >= 1) {
           pots[c.id] = pot + extraBudget;
-          potAdds[c.id] = extraBudget;
+          potAdds[c.id] = (potAdds[c.id] ?? 0) + extraBudget;
           toPot += extraBudget;
           extraBudget = 0;
         }

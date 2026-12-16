@@ -123,3 +123,26 @@ test("stored data: salvage keeps good records, migration keeps old data", () => 
   assert.equal(m.state.input.credits[0].fullPayoffOnly, false);
   assert.equal(parseStored("not json"), null);
 });
+
+import { addMonths as addM } from "./dates";
+
+test("credit due date: no payments before first due month; payoff-only deadline is met", () => {
+  const input = sampleInput();
+  const start = input.settings.startMonth;
+  input.credits[1].dueDate = `${addM(start, 2)}-15`;
+  input.credits[1].dueDay = 15;
+  const best = buildCandidates(input)[0];
+  for (const m of best.months.slice(0, 2)) {
+    const line = m.payments.find((p) => p.creditId === "c2");
+    assert.equal(line!.minPaid, 0);
+  }
+  const third = best.months[2].payments.find((p) => p.creditId === "c2")!;
+  assert.ok(third.minPaid > 0);
+  assert.equal(third.date, `${addM(start, 2)}-15`);
+
+  const input2 = sampleInput();
+  input2.credits.push({ id: "fp", name: "Позика", balance: 30000, apr: 0, minPayment: 0, dueDay: 1, prepayFeePct: 0, fullPayoffOnly: true, dueDate: `${addM(input2.settings.startMonth, 5)}-20` });
+  const b2 = buildCandidates(input2).find((c) => c.strategy.id === "avalanche:none")!;
+  assert.ok((b2.closeIndex["fp"] as number) <= 5, `closed at ${b2.closeIndex["fp"]}`);
+  assert.equal(b2.shortfallTotal, 0);
+});

@@ -29,6 +29,10 @@ export const creditSchema = z.object({
   dueDay: z.number().int().min(1).max(31),
   prepayFeePct: z.number().finite().min(0).max(30),
   fullPayoffOnly: z.boolean().default(false),
+  dueDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional(),
 });
 
 export const paymentSchema = z.object({
