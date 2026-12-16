@@ -58,3 +58,17 @@ export function formatDayMonth(iso: string): string {
   const [, m, d] = iso.split("-").map(Number);
   return `${d} ${MONTHS_GEN[m - 1]}`;
 }
+
+export function monthOfDate(iso: string): string {
+  return iso.slice(0, 7);
+}
+
+export function dayOfDate(iso: string): number {
+  return Number(iso.slice(8, 10));
+}
+
+export function addDaysISO(iso: string, n: number): string {
+  const [y, m, d] = iso.split("-").map(Number);
+  const dt = new Date(y, m - 1, d + n);
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
+}

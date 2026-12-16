@@ -10,6 +10,10 @@ export const settingsSchema = z.object({
   bufferTarget: money,
   goal: z.enum(["interest", "cash", "buffer"]),
   startMonth: month,
+  startDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional(),
 });
 
 export const incomeSchema = z.object({
@@ -18,6 +22,11 @@ export const incomeSchema = z.object({
   amount: money,
   month,
   repeat: z.enum(["once", "monthly"]),
+  date: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional(),
+  dateApprox: z.boolean().optional(),
 });
 
 export const creditSchema = z.object({

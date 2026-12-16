@@ -47,11 +47,19 @@ export function hasContent(input: PlanInput): boolean {
 }
 
 function migrate(rawInput: any): void {
+  if (rawInput && Array.isArray(rawInput.incomes)) {
+    for (const i of rawInput.incomes) {
+      if (i && typeof i === "object" && typeof i.month === "string" && !i.date) {
+        i.date = `${i.month}-28`;
+        i.dateApprox = true;
+      }
+    }
+  }
   if (rawInput && typeof rawInput === "object" && !Array.isArray(rawInput.incomes)) {
     const old = Number(rawInput.settings?.monthlyIncome);
     rawInput.incomes =
       Number.isFinite(old) && old > 0
-        ? [{ id: "income-main", name: "Основний дохід", amount: old, month: rawInput.settings?.startMonth ?? "2000-01", repeat: "monthly" }]
+        ? [{ id: "income-main", name: "Основний дохід", amount: old, month: rawInput.settings?.startMonth ?? "2000-01", repeat: "monthly", date: `${rawInput.settings?.startMonth ?? "2000-01"}-28`, dateApprox: true }]
         : [];
   }
 }

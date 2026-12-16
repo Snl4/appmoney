@@ -1,4 +1,4 @@
-import { baselineMinimum, earlyPayoffScenarios, totalDebt, validate } from "./calc";
+import { baselineMinimum, earlyPayoffScenarios, planStartDate, totalDebt, validate } from "./calc";
 import { addMonths, formatDate, formatDayMonth, monthDiff, monthName, monthNameGen } from "./dates";
 import { monthsText, uah } from "./format";
 import { todayISO } from "./payments";
@@ -70,7 +70,7 @@ export function localRecommendation(
 ): Recommendation {
   const best = candidates[0];
   const base = baselineMinimum(candidates);
-  const start = input.settings.startMonth;
+  const start = planStartDate(input.settings).slice(0, 7);
   const freeAt = best.debtFreeIndex;
   const saved = base ? Math.max(0, base.totalInterest + base.totalFees - best.totalInterest - best.totalFees) : 0;
   const goalText =

@@ -1,4 +1,5 @@
-import { addMonths, currentMonth, dueDate, monthDiff } from "./dates";
+import { addMonths, currentMonth, dayOfDate, daysInMonth, dueDate, monthDiff } from "./dates";
+import { todayISO } from "./payments";
 import type {
   BufferMode,
   Candidate,
@@ -8,6 +9,7 @@ import type {
   Order,
   PaymentLine,
   PlanInput,
+  Settings,
   SimResult,
   Strategy,
   Warning,
@@ -38,25 +40,42 @@ export function travelInMonth(input: PlanInput, month: string): number {
   return total;
 }
 
-export function incomeInMonth(input: PlanInput, month: string): number {
-  let total = 0;
+export function planStartDate(settings: Settings): string {
+  const sm = settings.startMonth || currentMonth();
+  if (settings.startDate && settings.startDate.slice(0, 7) === sm) return settings.startDate;
+  if (!settings.startDate && sm <= currentMonth()) return todayISO();
+  if (sm === currentMonth()) return todayISO();
+  return `${sm}-01`;
+}
+
+export interface IncomeOccurrence {
+  id: string;
+  name: string;
+  amount: number;
+  date: string;
+}
+
+export function incomeOccurrences(input: PlanInput, month: string): IncomeOccurrence[] {
+  const out: IncomeOccurrence[] = [];
   for (const i of input.incomes ?? []) {
     const amount = Math.max(0, num(i.amount));
-    if (i.repeat === "monthly") {
-      if (monthDiff(i.month, month) >= 0) total += amount;
-    } else if (i.month === month) {
-      total += amount;
-    }
+    if (amount <= 0) continue;
+    const base = i.date ?? `${i.month}-28`;
+    const day = dayOfDate(base);
+    const active = i.repeat === "monthly" ? monthDiff(i.month, month) >= 0 : i.month === month;
+    if (active) out.push({ id: i.id, name: i.name, amount, date: dueDate(month, day) });
   }
-  return total;
+  return out.sort((a, b) => a.date.localeCompare(b.date));
+}
+
+export function incomeInMonth(input: PlanInput, month: string, fromDate?: string): number {
+  return incomeOccurrences(input, month)
+    .filter((o) => !fromDate || o.date >= fromDate)
+    .reduce((s, o) => s + o.amount, 0);
 }
 
 export function recurringIncome(input: PlanInput): number {
-  const start = input.settings.startMonth || currentMonth();
-  return (input.incomes ?? []).reduce(
-    (s, i) => s + (i.repeat === "monthly" && monthDiff(i.month, start) >= 0 ? Math.max(0, num(i.amount)) : 0),
-    0,
-  );
+  return (input.incomes ?? []).reduce((s, i) => s + (i.repeat === "monthly" ? Math.max(0, num(i.amount)) : 0), 0);
 }
 
 export function totalDebt(credits: Credit[]): number {
@@ -87,7 +106,8 @@ function orderCredits(order: Order, open: Credit[], balances: Record<string, num
 
 export function simulate(input: PlanInput, strategy: Strategy): SimResult {
   const { settings } = input;
-  const start = settings.startMonth || currentMonth();
+  const startDay = planStartDate(settings);
+  const start = startDay.slice(0, 7);
   const credits = input.credits.filter((c) => num(c.balance) > 0);
   const dueMonthIdx = (c: Credit) => (c.dueDate ? Math.max(0, monthDiff(start, c.dueDate.slice(0, 7))) : 0);
   const payDay = (c: Credit) => (c.dueDate ? Number(c.dueDate.slice(8, 10)) : c.dueDay);
@@ -104,10 +124,26 @@ export function simulate(input: PlanInput, strategy: Strategy): SimResult {
   const travelCache: number[] = [];
   const incomeCache: number[] = [];
   const travelAt = (t: number) => (travelCache[t] ??= travelInMonth(input, addMonths(start, t)));
-  const incomeAt = (t: number) => (incomeCache[t] ??= incomeInMonth(input, addMonths(start, t)));
+  const incomeAt = (t: number) =>
+    (incomeCache[t] ??= incomeInMonth(input, addMonths(start, t), t === 0 ? startDay : undefined));
+  const firstDayCache: Record<number, number | null> = {};
+  const firstIncomeDay = (k: number): number | null => {
+    if (k in firstDayCache) return firstDayCache[k];
+    const days = incomeOccurrences(input, addMonths(start, k)).map((o) => dayOfDate(o.date));
+    return (firstDayCache[k] = days.length ? Math.min(...days) : null);
+  };
+  const bridgeShare = (c: Credit, k: number) =>
+    !c.fullPayoffOnly && dueMonthIdx(c) <= k && payDay(c) < (firstIncomeDay(k) ?? 99) ? Math.max(0, num(c.minPayment)) : 0;
+  const bridgeNeed = (k: number) => {
+    const cutoff = firstIncomeDay(k) ?? 99;
+    const dim = daysInMonth(addMonths(start, k));
+    const frac = Math.min(dim, cutoff - 1) / dim;
+    return credits.reduce((sum, c) => (balances[c.id] > 0.005 ? sum + bridgeShare(c, k) : sum), 0) + (living + travelAt(k)) * frac;
+  };
   let cash = Math.max(0, num(settings.cashOnHand));
   let buffer = Math.max(0, num(settings.bufferNow));
   let sink = 0;
+  let bridge = 0;
   const pots: Record<string, number> = {};
   const target = Math.max(0, num(settings.bufferTarget));
 
@@ -150,7 +186,10 @@ export function simulate(input: PlanInput, strategy: Strategy): SimResult {
         interestTotal += interest;
         payments.push({
           creditId: c.id,
-          date: c.dueDate && t === dueMonthIdx(c) ? c.dueDate : dueDate(month, payDay(c)),
+          date: (() => {
+            const d = c.dueDate && t === dueMonthIdx(c) ? c.dueDate : dueDate(month, payDay(c));
+            return t === 0 && d < startDay ? startDay : d;
+          })(),
           interest,
           principal: 0,
           minPaid: r2(gross),
@@ -163,7 +202,8 @@ export function simulate(input: PlanInput, strategy: Strategy): SimResult {
         });
         continue;
       }
-      const due = c.fullPayoffOnly || t < dueMonthIdx(c) ? 0 : Math.min(Math.max(0, num(c.minPayment)), bal + interest);
+      const passed = t === 0 && dueDate(month, payDay(c)) < startDay;
+      const due = c.fullPayoffOnly || t < dueMonthIdx(c) || passed ? 0 : Math.min(Math.max(0, num(c.minPayment)), bal + interest);
       minTotal += due;
       interestTotal += interest;
       payments.push({
@@ -187,9 +227,11 @@ export function simulate(input: PlanInput, strategy: Strategy): SimResult {
       const need = -available;
       const fromSink = Math.min(sink, need);
       sink -= fromSink;
-      const fromBuffer = Math.min(buffer, need - fromSink);
+      const fromBridge = Math.min(bridge, need - fromSink);
+      bridge -= fromBridge;
+      const fromBuffer = Math.min(buffer, need - fromSink - fromBridge);
       buffer -= fromBuffer;
-      shortfall = r2(need - fromSink - fromBuffer);
+      shortfall = r2(need - fromSink - fromBridge - fromBuffer);
     } else {
       surplus = available;
     }
@@ -215,6 +257,16 @@ export function simulate(input: PlanInput, strategy: Strategy): SimResult {
 
     let toSink = 0;
     if (strategy.order !== "minimum") {
+      const bridgeTarget = Math.ceil(bridgeNeed(t + 1));
+      if (bridge > bridgeTarget) {
+        surplus += bridge - bridgeTarget;
+        bridge = bridgeTarget;
+      } else if (surplus > 0 && bridge < bridgeTarget) {
+        const add = Math.min(surplus, bridgeTarget - bridge);
+        surplus -= add;
+        bridge += add;
+        toSink += add;
+      }
       let run = 0;
       let worst = 0;
       for (let j = 1; j <= LOOKAHEAD; j++) {
@@ -226,9 +278,10 @@ export function simulate(input: PlanInput, strategy: Strategy): SimResult {
         surplus += sink - sinkTarget;
         sink = sinkTarget;
       } else if (surplus > 0 && sink < sinkTarget) {
-        toSink = Math.min(surplus, sinkTarget - sink);
-        surplus -= toSink;
-        sink += toSink;
+        const add = Math.min(surplus, sinkTarget - sink);
+        toSink += add;
+        surplus -= add;
+        sink += add;
       }
     }
 
@@ -246,10 +299,55 @@ export function simulate(input: PlanInput, strategy: Strategy): SimResult {
     const candidates = strategy.order === "minimum" ? openNow.filter((c) => c.fullPayoffOnly) : openNow;
     const ordered = orderCredits(strategy.order === "minimum" ? "avalanche" : strategy.order, candidates, afterMin);
     let extraTotal = 0;
+    if (strategy.order === "cashflow" && extraBudget >= 1) {
+      const opts = ordered
+        .filter((c) => !c.fullPayoffOnly)
+        .map((c) => {
+          const p = payments.find((x) => x.creditId === c.id)!;
+          const remaining = Math.max(0, p.balanceAfter);
+          const gross = remaining * (1 + Math.max(0, num(c.prepayFeePct)) / 100);
+          const save = bridgeShare(c, t + 1);
+          return { c, p, remaining, gross, eff: gross - save, value: Math.max(0, num(c.minPayment)) };
+        })
+        .filter((o) => o.remaining > 0.005)
+        .sort((a, b) => b.value / Math.max(1, b.eff) - a.value / Math.max(1, a.eff))
+        .slice(0, 14);
+      let bestMask = 0;
+      let bestVal = -1;
+      let bestCost = Infinity;
+      for (let mask = 1; mask < 1 << opts.length; mask++) {
+        let eff = 0;
+        let val = 0;
+        for (let i = 0; i < opts.length; i++) if (mask & (1 << i)) {
+          eff += opts[i].eff;
+          val += opts[i].value;
+        }
+        if (eff > extraBudget + 0.005) continue;
+        if (val > bestVal + 1e-9 || (Math.abs(val - bestVal) < 1e-9 && eff < bestCost)) {
+          bestMask = mask;
+          bestVal = val;
+          bestCost = eff;
+        }
+      }
+      for (let i = 0; i < opts.length; i++) {
+        if (!(bestMask & (1 << i))) continue;
+        const o = opts[i];
+        o.p.extraPaid = r2(o.gross);
+        o.p.fee = r2(o.gross - o.remaining);
+        o.p.balanceAfter = 0;
+        extraBudget -= o.gross;
+        extraTotal += o.gross;
+      }
+      if (extraBudget < 0) {
+        bridge = Math.max(0, bridge + extraBudget);
+        extraBudget = 0;
+      }
+    }
     for (const c of ordered) {
       const p = payments.find((x) => x.creditId === c.id)!;
       const remaining = Math.max(0, p.balanceAfter);
       if (remaining <= 0.005) continue;
+      if (strategy.order === "cashflow" && !c.fullPayoffOnly) continue;
       const feeRate = Math.max(0, num(c.prepayFeePct)) / 100;
       const maxGross = remaining * (1 + feeRate);
       if (c.fullPayoffOnly) {
@@ -324,7 +422,7 @@ export function simulate(input: PlanInput, strategy: Strategy): SimResult {
       interest: r2(interestTotal),
       toBuffer: r2(toBuffer + leftover),
       toSink: r2(toSink),
-      sinkEnd: r2(sink),
+      sinkEnd: r2(sink + bridge),
       toPot: r2(toPot),
       potEnd: r2(Object.values(pots).reduce((a, b) => a + b, 0)),
       potAdds,
@@ -369,7 +467,7 @@ function scoreOf(r: SimResult, goal: PlanInput["settings"]["goal"]): number {
       base = r.bufferGap * 0.12 + cost * 0.4;
       break;
     case "cash":
-      base = r.obligations24 * 0.18 + cost * 0.5 + r.bufferGap * 0.01;
+      base = r.obligations24 * 0.18 + cost * 0.5 + r.bufferGap * 0.1;
       break;
     default:
       base = cost + r.bufferGap * 0.004;
@@ -537,9 +635,9 @@ export function hasPlanData(input: PlanInput): boolean {
 
 export function planSignature(input: PlanInput): string {
   const s = JSON.stringify([
-    "algo-3",
+    "algo-4",
     input.settings,
-    (input.incomes ?? []).map((i) => [i.name, i.amount, i.month, i.repeat]),
+    (input.incomes ?? []).map((i) => [i.name, i.amount, i.month, i.repeat, i.date ?? ""]),
     input.credits.map((c) => [c.name, c.balance, c.apr, c.minPayment, c.dueDay, c.prepayFeePct, c.fullPayoffOnly ? 1 : 0]),
     input.living.map((l) => [l.name, l.amount]),
     input.travel.map((t) => [t.name, t.amount, t.month, t.repeat]),

@@ -1,6 +1,6 @@
 import { generateText, Output } from "ai";
 import { z } from "zod";
-import { baselineMinimum, buildCandidates, earlyPayoffScenarios, validate } from "@/lib/calc";
+import { baselineMinimum, buildCandidates, earlyPayoffScenarios, planStartDate, validate } from "@/lib/calc";
 import { localRecommendation } from "@/lib/explain";
 import { applyPayments } from "@/lib/payments";
 import { requestSchema } from "@/lib/schema";
@@ -96,7 +96,8 @@ export async function POST(req: Request) {
 
   const payload = {
     goal: input.settings.goal,
-    incomes: input.incomes.map((i) => ({ name: i.name, amount: i.amount, month: i.month, repeat: i.repeat })),
+    incomes: input.incomes.map((i) => ({ name: i.name, amount: i.amount, date: i.date ?? `${i.month}-28`, repeat: i.repeat })),
+    planStartDate: planStartDate(input.settings),
     cashOnHand: input.settings.cashOnHand,
     buffer: { now: input.settings.bufferNow, target: input.settings.bufferTarget },
     livingPerMonth: input.living.reduce((s, l) => s + l.amount, 0),
@@ -133,7 +134,7 @@ export async function POST(req: Request) {
         "Ти — фінансовий планувальник кредитів для українського користувача. Усі суми в гривнях (₴). " +
         "Нижче — вхідні дані та кілька вже пораховані детермінованим калькулятором кандидатів-планів. " +
         "Ти НЕ рахуєш числа сам: обери один candidate id зі списку, що найкраще відповідає меті користувача (goal: interest = мінімум відсотків, cash = швидше звільнити щомісячні платежі, buffer = зберегти подушку), " +
-        "враховуючи ризики (нестача коштів, подорожі, комісії за дострокове погашення, подушка). Кредити з fullPayoffOnly=true не мають щомісячних платежів: їх можна лише закрити повністю; якщо задано dueDate, закриття в цю дату ОБОВ'ЯЗКОВЕ, його не можна переносити чи відкладати — ніколи не радь переносити обов'язкові платежі й закриття, лише збільшити доходи або скоротити витрати чи поїздки. Не вигадуй цифр, яких немає у даних. " +
+        "враховуючи ризики (нестача коштів, подорожі, комісії за дострокове погашення, подушка). Кредити з fullPayoffOnly=true не мають щомісячних платежів: їх можна лише закрити повністю; якщо задано dueDate, закриття в цю дату ОБОВ'ЯЗКОВЕ, його не можна переносити чи відкладати — ніколи не радь переносити обов'язкові платежі й закриття, лише збільшити доходи або скоротити витрати чи поїздки. Надходження та платежі мають точні дати: план рахується по днях (дати надходжень, початок плану planStartDate). Не вигадуй цифр, яких немає у даних. " +
         "Відповідай українською, просто й конкретно, без води. explanation — 2–3 короткі абзаци (чому саме цей план, що робити першим, коли кредити закриються). " +
         "risks — до 4 коротких ризиків, tips — до 4 практичних порад. Це не індивідуальна фінансова консультація.",
       prompt: JSON.stringify(payload),
