@@ -38,6 +38,27 @@ export function travelInMonth(input: PlanInput, month: string): number {
   return total;
 }
 
+export function incomeInMonth(input: PlanInput, month: string): number {
+  let total = 0;
+  for (const i of input.incomes ?? []) {
+    const amount = Math.max(0, num(i.amount));
+    if (i.repeat === "monthly") {
+      if (monthDiff(i.month, month) >= 0) total += amount;
+    } else if (i.month === month) {
+      total += amount;
+    }
+  }
+  return total;
+}
+
+export function recurringIncome(input: PlanInput): number {
+  const start = input.settings.startMonth || currentMonth();
+  return (input.incomes ?? []).reduce(
+    (s, i) => s + (i.repeat === "monthly" && monthDiff(i.month, start) >= 0 ? Math.max(0, num(i.amount)) : 0),
+    0,
+  );
+}
+
 export function totalDebt(credits: Credit[]): number {
   return credits.reduce((s, c) => s + Math.max(0, num(c.balance)), 0);
 }
@@ -76,7 +97,10 @@ export function simulate(input: PlanInput, strategy: Strategy): SimResult {
   }
 
   const living = livingTotal(input);
-  const income = Math.max(0, num(settings.monthlyIncome));
+  const travelCache: number[] = [];
+  const incomeCache: number[] = [];
+  const travelAt = (t: number) => (travelCache[t] ??= travelInMonth(input, addMonths(start, t)));
+  const incomeAt = (t: number) => (incomeCache[t] ??= incomeInMonth(input, addMonths(start, t)));
   let cash = Math.max(0, num(settings.cashOnHand));
   let buffer = Math.max(0, num(settings.bufferNow));
   let sink = 0;
@@ -97,7 +121,8 @@ export function simulate(input: PlanInput, strategy: Strategy): SimResult {
     if (debtStart <= 0.005 && t >= MIN_VIEW_MONTHS) break;
 
     const month = addMonths(start, t);
-    const travel = travelInMonth(input, month);
+    const travel = travelAt(t);
+    const income = incomeAt(t);
     const payments: PaymentLine[] = [];
     const accrued: Record<string, number> = {};
     let interestTotal = 0;
@@ -144,7 +169,7 @@ export function simulate(input: PlanInput, strategy: Strategy): SimResult {
       let run = 0;
       let worst = 0;
       for (let j = 1; j <= LOOKAHEAD; j++) {
-        run += income - living - travelInMonth(input, addMonths(start, t + j)) - minTotal;
+        run += incomeAt(t + j) - living - travelAt(t + j) - minTotal;
         worst = Math.min(worst, run);
       }
       const sinkTarget = Math.ceil(-worst);
@@ -406,8 +431,10 @@ export function validate(input: PlanInput): Warning[] {
   const { settings, credits } = input;
   const living = livingTotal(input);
   const mins = totalMinPayments(credits);
-  const income = num(settings.monthlyIncome);
-  if (income <= 0) w.push({ level: "danger", text: "Вкажіть щомісячний дохід — без нього план неможливий." });
+  const income = recurringIncome(input);
+  const anyIncome = (input.incomes ?? []).some((i) => i.amount > 0);
+  if (!anyIncome) w.push({ level: "danger", text: "Додайте хоча б одне надходження коштів — без доходу план неможливий." });
+  else if (income <= 0) w.push({ level: "warn", text: "Немає щомісячного доходу — план спирається лише на разові надходження." });
   if (income > 0 && income - living < mins) {
     w.push({
       level: "danger",
@@ -426,12 +453,13 @@ export function validate(input: PlanInput): Warning[] {
 }
 
 export function hasPlanData(input: PlanInput): boolean {
-  return input.credits.some((c) => c.balance > 0) || input.settings.monthlyIncome > 0;
+  return input.credits.some((c) => c.balance > 0) || (input.incomes ?? []).some((i) => i.amount > 0);
 }
 
 export function planSignature(input: PlanInput): string {
   const s = JSON.stringify([
     input.settings,
+    (input.incomes ?? []).map((i) => [i.name, i.amount, i.month, i.repeat]),
     input.credits.map((c) => [c.name, c.balance, c.apr, c.minPayment, c.dueDay, c.prepayFeePct]),
     input.living.map((l) => [l.name, l.amount]),
     input.travel.map((t) => [t.name, t.amount, t.month, t.repeat]),

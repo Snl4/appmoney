@@ -25,7 +25,15 @@ export function parseStored(raw: string | null): StoredState | null {
   try {
     const data = JSON.parse(raw);
     if (data?.v !== 1) return null;
-    const input = planInputSchema.safeParse(data.input);
+    const rawInput = data.input;
+    if (rawInput && typeof rawInput === "object" && !Array.isArray(rawInput.incomes)) {
+      const old = Number(rawInput.settings?.monthlyIncome);
+      rawInput.incomes =
+        Number.isFinite(old) && old > 0
+          ? [{ id: "income-main", name: "Основний дохід", amount: old, month: rawInput.settings?.startMonth ?? "2000-01", repeat: "monthly" }]
+          : [];
+    }
+    const input = planInputSchema.safeParse(rawInput);
     if (!input.success) return null;
     return {
       v: 1,

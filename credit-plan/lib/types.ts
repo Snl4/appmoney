@@ -1,12 +1,19 @@
 export type Goal = "interest" | "cash" | "buffer";
 
 export interface Settings {
-  monthlyIncome: number;
   cashOnHand: number;
   bufferNow: number;
   bufferTarget: number;
   goal: Goal;
   startMonth: string;
+}
+
+export interface IncomeItem {
+  id: string;
+  name: string;
+  amount: number;
+  month: string;
+  repeat: "once" | "monthly";
 }
 
 export interface Credit {
@@ -43,6 +50,7 @@ export interface PaymentRecord {
 
 export interface PlanInput {
   settings: Settings;
+  incomes: IncomeItem[];
   credits: Credit[];
   living: LivingItem[];
   travel: TravelItem[];

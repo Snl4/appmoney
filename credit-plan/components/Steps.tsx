@@ -1,10 +1,10 @@
 "use client";
 
-import { livingTotal, totalMinPayments } from "@/lib/calc";
+import { incomeInMonth, livingTotal, recurringIncome, totalMinPayments } from "@/lib/calc";
 import { creditStatus } from "@/lib/payments";
 import { addMonths, currentMonth, monthName } from "@/lib/dates";
 import { uah, uid } from "@/lib/format";
-import type { Credit, Goal, LivingItem, PlanInput, TravelItem } from "@/lib/types";
+import type { Credit, Goal, IncomeItem, LivingItem, PlanInput, TravelItem } from "@/lib/types";
 import { NumField, TextField, TrashIcon } from "./ui";
 
 type Update = (fn: (i: PlanInput) => PlanInput) => void;
@@ -24,9 +24,10 @@ export function MoneyStep({ input, update }: { input: PlanInput; update: Update 
         <h3 id="t-money">Гроші</h3>
         <span>скільки ви маєте</span>
       </div>
-      <p className="panel-sub">Місячний дохід, наявні кошти та подушка безпеки — основа, від якої рахується кожен місяць плану.</p>
+      <p className="panel-sub">Усі надходження, наявні кошти та подушка безпеки — основа, від якої рахується кожен місяць плану.</p>
+      <IncomePanel input={input} update={update} />
+      <div className="section-label">Наявні кошти та подушка</div>
       <div className="fields">
-        <NumField label="Дохід на місяць (на руки)" value={s.monthlyIncome} onChange={(n) => set({ monthlyIncome: n })} />
         <NumField label="Вільні кошти зараз" value={s.cashOnHand} onChange={(n) => set({ cashOnHand: n })} hint="Можна одразу спрямувати в борги" />
         <NumField label="Поточна подушка безпеки" value={s.bufferNow} onChange={(n) => set({ bufferNow: n })} hint="Резерв, який не чіпаємо без потреби" />
         <NumField label="Цільова подушка" value={s.bufferTarget} onChange={(n) => set({ bufferTarget: n })} hint="До якої суми її варто довести" />
@@ -241,9 +242,100 @@ export function LivingStep({ input, update }: { input: PlanInput; update: Update
           Разом на життя <b>{uah(livingTotal(input))}</b> / міс
         </span>
         <span>
-          Лишається після життя <b>{uah(input.settings.monthlyIncome - livingTotal(input))}</b>
+          Лишається після життя <b>{uah(recurringIncome(input) - livingTotal(input))}</b>
         </span>
       </div>
     </section>
+  );
+}
+
+function IncomePanel({ input, update }: { input: PlanInput; update: Update }) {
+  const start = input.settings.startMonth || currentMonth();
+  const setItem = (id: string, patch: Partial<IncomeItem>) =>
+    update((i) => ({ ...i, incomes: i.incomes.map((x) => (x.id === id ? { ...x, ...patch } : x)) }));
+  const add = (repeat: IncomeItem["repeat"]) =>
+    update((i) => ({
+      ...i,
+      incomes: [
+        ...i.incomes,
+        {
+          id: uid(),
+          name: repeat === "monthly" ? "Щомісячний дохід" : "Разове надходження",
+          amount: 0,
+          month: repeat === "monthly" ? start : addMonths(start, 1),
+          repeat,
+        },
+      ],
+    }));
+  const remove = (id: string) => update((i) => ({ ...i, incomes: i.incomes.filter((x) => x.id !== id) }));
+  const monthly = recurringIncome(input);
+  const once = input.incomes.filter((x) => x.repeat === "once").reduce((s, x) => s + x.amount, 0);
+  return (
+    <div className="income-panel" aria-labelledby="t-income">
+      <div className="section-label" id="t-income" style={{ marginTop: 6 }}>
+        Отримаю кошти
+      </div>
+      <p className="muted" style={{ margin: "-6px 0 16px", maxWidth: 640 }}>
+        Додайте кілька джерел: зарплата, підробіток, оренда, премія. Щомісячні діють від обраного місяця, разові — лише в одному місяці.
+      </p>
+      <div className="rows">
+        {input.incomes.map((x) => (
+          <div className="row" key={x.id}>
+            <div className="row-head">
+              <TextField value={x.name} onChange={(v) => setItem(x.id, { name: v })} placeholder="Джерело (зарплата, премія…)" />
+              <button className="icon-btn" onClick={() => remove(x.id)} aria-label={`Видалити ${x.name}`}>
+                <TrashIcon />
+              </button>
+            </div>
+            <div className="row-fields">
+              <NumField label={x.repeat === "monthly" ? "Сума щомісяця" : "Сума"} value={x.amount} onChange={(n) => setItem(x.id, { amount: n })} />
+              <div className="field">
+                <label>{x.repeat === "monthly" ? "Починаючи з" : "Місяць отримання"}</label>
+                <div className="input-wrap">
+                  <input type="month" value={x.month} onChange={(e) => e.target.value && setItem(x.id, { month: e.target.value })} />
+                </div>
+              </div>
+              <div className="field">
+                <label>Як часто</label>
+                <div className="input-wrap">
+                  <select value={x.repeat} onChange={(e) => setItem(x.id, { repeat: e.target.value as IncomeItem["repeat"] })}>
+                    <option value="monthly">Щомісяця</option>
+                    <option value="once">Одноразово</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+      {input.incomes.length === 0 && (
+        <div className="empty">
+          <p>Поки що жодного надходження. Додайте дохід, щоб план мав на що спиратися.</p>
+        </div>
+      )}
+      <div className="add-row">
+        <button className="btn ghost" onClick={() => add("monthly")}>
+          + Щомісячний дохід
+        </button>
+        <button className="btn ghost" onClick={() => add("once")}>
+          + Разове надходження
+        </button>
+      </div>
+      {input.incomes.length > 0 && (
+        <div className="totalbar">
+          <span>
+            Щомісяця <b>{uah(monthly)}</b>
+          </span>
+          {once > 0 && (
+            <span>
+              Разових <b>{uah(once)}</b>
+            </span>
+          )}
+          <span>
+            У місяці старту <b>{uah(incomeInMonth(input, start))}</b>
+          </span>
+        </div>
+      )}
+    </div>
   );
 }

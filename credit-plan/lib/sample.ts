@@ -6,13 +6,17 @@ export function sampleInput(): PlanInput {
   const start = currentMonth();
   return {
     settings: {
-      monthlyIncome: 62000,
       cashOnHand: 25000,
       bufferNow: 15000,
       bufferTarget: 40000,
       goal: "interest",
       startMonth: start,
     },
+    incomes: [
+      { id: "i1", name: "Зарплата", amount: 52000, month: start, repeat: "monthly" },
+      { id: "i2", name: "Підробіток", amount: 10000, month: start, repeat: "monthly" },
+      { id: "i3", name: "Премія", amount: 15000, month: addMonths(start, 2), repeat: "once" },
+    ],
     credits: [
       { id: "c1", name: "Кредитна картка", balance: 48000, apr: 42, minPayment: 2400, dueDay: 5, prepayFeePct: 0 },
       { id: "c2", name: "Споживчий кредит", balance: 135000, apr: 28, minPayment: 6200, dueDay: 15, prepayFeePct: 1 },
@@ -36,13 +40,13 @@ export function sampleInput(): PlanInput {
 export function emptyInput(): PlanInput {
   return {
     settings: {
-      monthlyIncome: 0,
       cashOnHand: 0,
       bufferNow: 0,
       bufferTarget: 0,
       goal: "interest",
       startMonth: currentMonth(),
     },
+    incomes: [],
     credits: [],
     living: [],
     travel: [],
