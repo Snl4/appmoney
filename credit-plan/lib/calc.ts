@@ -99,6 +99,8 @@ export function simulate(input: PlanInput, strategy: Strategy): SimResult {
   }
 
   const living = livingTotal(input);
+  const recurringMinAt = (k: number) =>
+    credits.reduce((sum, c) => (!c.fullPayoffOnly && dueMonthIdx(c) <= k ? sum + Math.max(0, num(c.minPayment)) : sum), 0);
   const travelCache: number[] = [];
   const incomeCache: number[] = [];
   const travelAt = (t: number) => (travelCache[t] ??= travelInMonth(input, addMonths(start, t)));
@@ -130,12 +132,37 @@ export function simulate(input: PlanInput, strategy: Strategy): SimResult {
     const accrued: Record<string, number> = {};
     let interestTotal = 0;
     let minTotal = 0;
+    let potReleased = 0;
 
     for (const c of credits) {
       const bal = balances[c.id];
       if (bal <= 0.005) continue;
       const interest = r2((bal * Math.max(0, num(c.apr))) / 1200);
       accrued[c.id] = interest;
+      const mandatoryClose = Boolean(c.fullPayoffOnly && c.dueDate && t >= dueMonthIdx(c));
+      if (mandatoryClose) {
+        const owed = bal + interest;
+        const gross = owed * (1 + Math.max(0, num(c.prepayFeePct)) / 100);
+        const fromReserve = Math.min(pots[c.id] ?? 0, gross);
+        pots[c.id] = 0;
+        minTotal += gross - fromReserve;
+        potReleased += fromReserve;
+        interestTotal += interest;
+        payments.push({
+          creditId: c.id,
+          date: c.dueDate && t === dueMonthIdx(c) ? c.dueDate : dueDate(month, payDay(c)),
+          interest,
+          principal: 0,
+          minPaid: r2(gross),
+          extraPaid: 0,
+          fee: r2(gross - owed),
+          balanceAfter: 0,
+          closed: false,
+          fromReserve: r2(fromReserve),
+          mandatoryClose: true,
+        });
+        continue;
+      }
       const due = c.fullPayoffOnly || t < dueMonthIdx(c) ? 0 : Math.min(Math.max(0, num(c.minPayment)), bal + interest);
       minTotal += due;
       interestTotal += interest;
@@ -173,7 +200,8 @@ export function simulate(input: PlanInput, strategy: Strategy): SimResult {
       if (!c.fullPayoffOnly || !c.dueDate || surplus <= 0) continue;
       const open = balances[c.id] + (accrued[c.id] ?? 0);
       if (open <= 0.005) continue;
-      const left = Math.max(1, dueMonthIdx(c) - t + 1);
+      if (t >= dueMonthIdx(c)) continue;
+      const left = dueMonthIdx(c) - t;
       const feeRate = Math.max(0, num(c.prepayFeePct)) / 100;
       const growth = Math.pow(1 + Math.max(0, num(c.apr)) / 1200, left - 1);
       const need = Math.max(0, open * (1 + feeRate) * growth - (pots[c.id] ?? 0));
@@ -190,7 +218,7 @@ export function simulate(input: PlanInput, strategy: Strategy): SimResult {
       let run = 0;
       let worst = 0;
       for (let j = 1; j <= LOOKAHEAD; j++) {
-        run += incomeAt(t + j) - living - travelAt(t + j) - minTotal;
+        run += incomeAt(t + j) - living - travelAt(t + j) - recurringMinAt(t + j);
         worst = Math.min(worst, run);
       }
       const sinkTarget = Math.ceil(-worst);
@@ -231,8 +259,10 @@ export function simulate(input: PlanInput, strategy: Strategy): SimResult {
           p.extraPaid = r2(maxGross);
           p.fee = r2(maxGross - remaining);
           p.balanceAfter = 0;
+          p.fromReserve = r2(Math.min(pot, maxGross));
           extraBudget -= fromBudget;
-          extraTotal += maxGross;
+          extraTotal += fromBudget;
+          potReleased += Math.min(pot, maxGross);
           pots[c.id] = 0;
         } else if (extraBudget >= 1) {
           pots[c.id] = pot + extraBudget;
@@ -273,7 +303,7 @@ export function simulate(input: PlanInput, strategy: Strategy): SimResult {
 
     totalInterest += interestTotal;
     totalFees += fees;
-    totalPaid += minTotal + extraTotal;
+    totalPaid += minTotal + extraTotal + potReleased;
     if (shortfall > 0) {
       shortfallTotal += shortfall;
       shortfallMonths++;
@@ -486,7 +516,12 @@ export function validate(input: PlanInput): Warning[] {
     });
   }
   for (const c of credits) {
-    if (c.balance > 0 && !c.fullPayoffOnly && c.minPayment <= (c.balance * c.apr) / 1200) {
+    if (c.balance > 0 && !c.fullPayoffOnly && c.minPayment <= 0) {
+      w.push({
+        level: "warn",
+        text: `У кредиту «${c.name.trim() || "кредит"}» не вказано мінімальний платіж — за графіком він не закриється. Вкажіть платіж або позначте «Лише повне закриття».`,
+      });
+    } else if (c.balance > 0 && !c.fullPayoffOnly && c.minPayment <= (c.balance * c.apr) / 1200) {
       w.push({
         level: "warn",
         text: `Мінімальний платіж за «${c.name || "кредит"}» не покриває щомісячних відсотків — без додаткових внесків борг не зменшується.`,
@@ -502,6 +537,7 @@ export function hasPlanData(input: PlanInput): boolean {
 
 export function planSignature(input: PlanInput): string {
   const s = JSON.stringify([
+    "algo-3",
     input.settings,
     (input.incomes ?? []).map((i) => [i.name, i.amount, i.month, i.repeat]),
     input.credits.map((c) => [c.name, c.balance, c.apr, c.minPayment, c.dueDay, c.prepayFeePct, c.fullPayoffOnly ? 1 : 0]),
