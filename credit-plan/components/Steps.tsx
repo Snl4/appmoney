@@ -86,7 +86,7 @@ export function CreditsStep({ input, update }: { input: PlanInput; update: Updat
               <input type="checkbox" checked={c.fullPayoffOnly} onChange={(e) => setCredit(c.id, { fullPayoffOnly: e.target.checked })} />
               <span>
                 <b>Лише повне закриття</b> — без щомісячних платежів
-                <small>Кредит не має графіка платежів: план відкладатиме гроші й закриє його одним платежем.</small>
+                <small>Кредит не має графіка платежів: план збиратиме гроші й закриє його одним платежем. Якщо вказати дату — закриття стає обов'язковим на цю дату.</small>
               </span>
             </label>
             <div className="row-fields">
@@ -105,7 +105,7 @@ export function CreditsStep({ input, update }: { input: PlanInput; update: Updat
                 hint={
                   c.fullPayoffOnly
                     ? c.dueDate
-                      ? "План відкладатиме гроші, щоб закрити кредит до цієї дати"
+                      ? "Закриття на цю дату обов'язкове: його не можна перенести, план рахує його як обов'язковий платіж"
                       : "Без дати план закриє кредит, щойно назбирає суму"
                     : c.dueDate
                       ? `Далі платіж щомісяця ${c.dueDate.slice(8, 10)}-го числа`

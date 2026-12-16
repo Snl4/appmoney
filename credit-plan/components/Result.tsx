@@ -43,7 +43,8 @@ export function Result({
   const start = input.settings.startMonth;
   const paragraphs = (rec?.explanation ?? "").split(/\n{2,}/).filter(Boolean);
   const steps = firstMonthSteps(input, plan, monthIdx);
-  const stepsTotal = steps.reduce((s, x) => s + x.amount, 0);
+  const stepsTotal = steps.filter((x) => !x.reserve).reduce((s, x) => s + x.amount, 0);
+  const reserveTotal = steps.filter((x) => x.reserve).reduce((s, x) => s + x.amount, 0);
   const closing = closingTimeline(input, plan);
   const scen = earlyPayoffScenarios(input, plan);
   const hasDebt = debt > 0;
@@ -181,7 +182,10 @@ export function Result({
                   </option>
                 ))}
               </select>
-              <span className="muted">Разом {uah(stepsTotal)}</span>
+              <span className="muted">
+                Платежі за кредитами: {uah(stepsTotal)}
+                {reserveTotal > 0 ? ` · у резерв на закриття: ${uah(reserveTotal)}` : ""}
+              </span>
             </div>
             {steps.length === 0 ? (
               <div className="empty">
@@ -203,7 +207,7 @@ export function Result({
             )}
             {plan.months[monthIdx] && (
               <p className="muted" style={{ marginTop: 14, fontSize: 14 }}>
-                Цього місяця також: життя {uah(plan.months[monthIdx].living)}, дорога {uah(plan.months[monthIdx].travel)}, відкладено {uah(plan.months[monthIdx].toBuffer + plan.months[monthIdx].toSink + plan.months[monthIdx].toPot)}.
+                Цього місяця також: життя {uah(plan.months[monthIdx].living)}, дорога {uah(plan.months[monthIdx].travel)}, у подушку та резерв {uah(plan.months[monthIdx].toBuffer + plan.months[monthIdx].toSink + plan.months[monthIdx].toPot)}.
               </p>
             )}
           </div>
@@ -256,7 +260,7 @@ export function Result({
             <span><i style={{ background: ALLOC_COLORS.min }} />Обов&apos;язкові платежі</span>
             <span><i style={{ background: ALLOC_COLORS.extra }} />Дострокові внески</span>
             <span><i style={{ background: ALLOC_COLORS.buffer }} />Подушка</span>
-            <span><i style={{ background: ALLOC_COLORS.sink }} />Відкладено на заплановані витрати</span>
+            <span><i style={{ background: ALLOC_COLORS.sink }} />Резерв на заплановані витрати</span>
           </div>
           <div className="table-wrap" style={{ marginTop: 26 }}>
             <table>
@@ -267,7 +271,7 @@ export function Result({
                   <th className="num">Дорога</th>
                   <th className="num">Обов&apos;язкові</th>
                   <th className="num">Дострокові</th>
-                  <th className="num">Відкладено</th>
+                  <th className="num">Подушка і резерв</th>
                   <th className="num">Борг після</th>
                 </tr>
               </thead>

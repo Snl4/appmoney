@@ -146,3 +146,37 @@ test("credit due date: no payments before first due month; payoff-only deadline 
   assert.ok((b2.closeIndex["fp"] as number) <= 5, `closed at ${b2.closeIndex["fp"]}`);
   assert.equal(b2.shortfallTotal, 0);
 });
+
+test("mandatory payoff-only closure this month is counted, not deferred; cash identity holds", () => {
+  const input = sampleInput();
+  const start = input.settings.startMonth;
+  input.incomes = [{ id: "i", name: "Дохід", amount: 35000, month: start, repeat: "monthly" }, { id: "o", name: "Разово", amount: 30000, month: start, repeat: "once" }];
+  input.settings.bufferTarget = 50000;
+  input.settings.cashOnHand = 0;
+  input.settings.bufferNow = 0;
+  input.credits = [
+    { id: "a", name: "A", balance: 10000, apr: 0, minPayment: 0, dueDay: 23, prepayFeePct: 0, fullPayoffOnly: true, dueDate: `${start}-23` },
+    { id: "b", name: "B", balance: 9900, apr: 0, minPayment: 0, dueDay: 22, prepayFeePct: 0, fullPayoffOnly: true, dueDate: `${start}-22` },
+    { id: "c", name: "C", balance: 5700, apr: 0, minPayment: 1400, dueDay: 2, prepayFeePct: 0, fullPayoffOnly: false, dueDate: `${addM(start, 1)}-02` },
+    { id: "d", name: "D", balance: 4600, apr: 0, minPayment: 700, dueDay: 20, prepayFeePct: 0, fullPayoffOnly: false, dueDate: `${start}-20` },
+  ];
+  input.living = [{ id: "l", name: "", amount: 2600 }];
+  input.travel = [{ id: "t", name: "", amount: 6900, month: start, repeat: "monthly" }];
+  for (const cand of buildCandidates(input)) {
+    const m = cand.months[0];
+    const a = m.payments.find((p) => p.creditId === "a")!;
+    const b = m.payments.find((p) => p.creditId === "b")!;
+    assert.ok(a.closed && b.closed && a.mandatoryClose && b.mandatoryClose, cand.strategy.id);
+    assert.equal(a.date, `${start}-23`);
+    assert.equal(m.minTotal, 19900 + 700);
+    assert.equal(m.shortfall, 0);
+    for (const row of cand.months) {
+      const out = row.living + row.travel + row.minTotal + row.extraTotal + row.toBuffer + row.toSink + row.toPot + row.shortfall;
+      assert.ok(Math.abs(out - row.income) < 2 || row.shortfall > 0 || out <= row.income + 2, `${cand.strategy.id} ${row.month}: out ${out} vs income ${row.income}`);
+    }
+  }
+  input.incomes = [{ id: "i", name: "Дохід", amount: 12000, month: start, repeat: "monthly" }];
+  const poor = buildCandidates(input)[0];
+  assert.ok(poor.months[0].shortfall > 0);
+  assert.ok(poor.months[0].payments.find((p) => p.creditId === "a")!.closed);
+});

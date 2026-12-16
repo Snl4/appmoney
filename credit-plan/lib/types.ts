@@ -78,6 +78,8 @@ export interface PaymentLine {
   fee: number;
   balanceAfter: number;
   closed: boolean;
+  fromReserve?: number;
+  mandatoryClose?: boolean;
 }
 
 export interface MonthRow {

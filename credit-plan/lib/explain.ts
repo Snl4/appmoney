@@ -1,6 +1,7 @@
 import { baselineMinimum, earlyPayoffScenarios, totalDebt, validate } from "./calc";
 import { addMonths, formatDate, formatDayMonth, monthDiff, monthName, monthNameGen } from "./dates";
 import { monthsText, uah } from "./format";
+import { todayISO } from "./payments";
 import type { Candidate, PlanInput, Recommendation } from "./types";
 
 export interface PlanStep {
@@ -9,36 +10,48 @@ export interface PlanStep {
   title: string;
   detail: string;
   amount: number;
+  reserve?: boolean;
 }
 
 export function firstMonthSteps(input: PlanInput, plan: Candidate, monthIndex = 0): PlanStep[] {
   const row = plan.months[monthIndex];
   if (!row) return [];
-  const name = (id: string) => input.credits.find((c) => c.id === id)?.name || "Кредит";
+  const name = (id: string) => input.credits.find((c) => c.id === id)?.name.trim() || "Кредит";
+  const today = todayISO();
   const reserve: PlanStep[] = Object.entries(row.potAdds)
     .filter(([, v]) => v > 0)
-    .map(([id, v]) => ({
-      date: `${row.month}-01`,
-      when: "відкласти",
-      title: name(id),
-      amount: v,
-      detail: "накопичення на повне закриття — платежів за графіком немає",
-    }));
-  const lines = row.payments
+    .map(([id, v]) => {
+      const c = input.credits.find((x) => x.id === id);
+      return {
+        date: `${row.month}-01`,
+        when: "резерв",
+        title: name(id),
+        amount: v,
+        reserve: true,
+        detail: c?.dueDate
+          ? `збираємо гроші, щоб закрити кредит до ${formatDate(c.dueDate)} — закриття не переноситься`
+          : "збираємо гроші на повне закриття — платежів за графіком немає",
+      };
+    });
+  const lines: PlanStep[] = row.payments
     .filter((p) => p.minPaid + p.extraPaid > 0)
-    .map((p) => ({
-      date: p.date,
-      title: name(p.creditId),
-      amount: p.minPaid + p.extraPaid,
-      detail:
-        p.extraPaid > 0
-          ? p.minPaid > 0
-            ? `обов'язковий ${uah(p.minPaid)} + дострокова частина ${uah(p.extraPaid)}${p.closed ? " — кредит закривається" : ""}`
-            : p.closed
-              ? "повне закриття одним платежем — кредит закривається"
-              : "дострокова частина (до першого планового платежу)"
-          : `обов'язковий платіж${p.closed ? " — останній" : ""}`,
-    }));
+    .map((p) => {
+      const amount = p.minPaid + p.extraPaid;
+      let detail: string;
+      if (p.mandatoryClose) {
+        detail = `обов'язкове повне закриття до цієї дати${p.fromReserve ? ` (з резерву ${uah(p.fromReserve)})` : ""}`;
+      } else if (p.extraPaid > 0) {
+        detail = p.minPaid > 0
+          ? `обов'язковий ${uah(p.minPaid)} + дострокова частина ${uah(p.extraPaid)}${p.closed ? " — кредит закривається" : ""}`
+          : p.closed
+            ? "повне закриття одним платежем — кредит закривається"
+            : "дострокова частина (до першого планового платежу)";
+      } else {
+        detail = `обов'язковий платіж${p.closed ? " — останній" : ""}`;
+      }
+      if (monthIndex === 0 && p.date < today && !p.mandatoryClose) detail += " · дата вже минула — якщо сплачено, внесіть у «Платежі»";
+      return { date: p.date, title: name(p.creditId), amount, detail };
+    });
   return [...lines, ...reserve];
 }
 
@@ -107,7 +120,9 @@ export function localRecommendation(
   const risks: string[] = validate(input).map((w) => w.text);
   if (best.shortfallMonths > 0) {
     const m = best.months.find((x) => x.shortfall > 0);
-    risks.push(`Не вистачає ${uah(best.shortfallTotal)} загалом${m ? `, уже в місяці «${monthName(m.month)}»` : ""}, навіть після використання подушки — перенесіть поїздку або скоротіть витрати.`);
+    risks.push(
+      `Не вистачає ${uah(best.shortfallTotal)} на обов'язкові платежі${m ? ` (вже у місяці «${monthName(m.month)}»: ${uah(m.shortfall)})` : ""} навіть після використання подушки. Обов'язкові платежі та закриття кредитів до дати не переносяться — потрібні додаткові надходження або менші витрати${m && m.travel > 0 ? `; можна зменшити поїздки (${uah(m.travel)} у цьому місяці)` : ""}.`,
+    );
   }
   const tightTravel = best.months.find(
     (m) => m.travel > 0 && m.extraTotal === 0 && m.shortfall === 0 && m.index < 24 && (m.index === 0 ? totalDebt(input.credits) : best.months[m.index - 1].debtEnd) > 0,
@@ -122,7 +137,7 @@ export function localRecommendation(
 
   const tips: string[] = [];
   if (best.strategy.order !== "minimum" && best.months.some((m) => m.toSink > 0)) {
-    tips.push("План заздалегідь відкладає гроші на заплановані поїздки, щоб великі витрати не зривали платежі за кредитами й не з'їдали подушку.");
+    tips.push("План заздалегідь резервує гроші на заплановані поїздки, щоб великі витрати не зривали платежі за кредитами й не з'їдали подушку.");
   }
   const scen = earlyPayoffScenarios(input, best);
   const good = scen.find((s) => s.affordableNow && s.netSaving > 500);
@@ -139,7 +154,7 @@ export function localRecommendation(
       }
     }
     tips.push(
-      `«${c.name || "Кредит"}» закривається лише повністю, без платежів за графіком: план відкладає на нього гроші${idx !== null && idx !== undefined ? ` і закриває у ${monthName(addMonths(start, idx))}` : ", але за такого бюджету закрити його не вдається"}.`,
+      `«${c.name || "Кредит"}» закривається лише повністю, без платежів за графіком: ${c.dueDate ? `обов'язково закривається ${formatDate(c.dueDate)}` : "план збирає на нього гроші"}${idx !== null && idx !== undefined ? ` і закриє його у ${monthName(addMonths(start, idx))}` : ", але за такого бюджету закрити його не вдається"}.`,
     );
   }
   tips.push("Оновлюйте залишки після кожного платежу — план перераховується миттєво.");
