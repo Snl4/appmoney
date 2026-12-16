@@ -76,3 +76,73 @@ test("multiple income sources: monthly + one-off", () => {
   const noBonus = buildCandidates(input)[0];
   assert.ok(base.totalInterest <= noBonus.totalInterest);
 });
+
+test("full-payoff-only credit: no scheduled payments, saves up and closes in one go", () => {
+  const input = sampleInput();
+  input.credits.push({ id: "fp", name: "Позика від друга", balance: 50000, apr: 0, minPayment: 5000, dueDay: 10, prepayFeePct: 0, fullPayoffOnly: true });
+  const cands = buildCandidates(input);
+  for (const c of cands) {
+    for (const m of c.months) {
+      const line = m.payments.find((p) => p.creditId === "fp");
+      if (line && !line.closed) assert.equal(line.minPaid, 0);
+    }
+  }
+  const best = cands[0];
+  const idx = best.closeIndex["fp"];
+  assert.notEqual(idx, null);
+  const closing = best.months[idx as number].payments.find((p) => p.creditId === "fp")!;
+  assert.equal(closing.minPaid, 0);
+  assert.ok(Math.abs(closing.extraPaid - 50000) < 1);
+  assert.ok(best.months.some((m) => (m.potAdds["fp"] ?? 0) > 0) || idx === 0);
+  assert.equal(best.shortfallTotal, 0);
+});
+
+import { parseStored } from "./store";
+
+test("stored data: salvage keeps good records, migration keeps old data", () => {
+  const good = { v: 1, input: { ...sampleInput() }, recommendation: null, selectedId: null, isSample: false, updatedAt: "x" };
+  const broken = JSON.parse(JSON.stringify(good));
+  broken.input.credits.push({ id: "bad", name: "x", balance: -5, apr: 1, minPayment: 1, dueDay: 99, prepayFeePct: 0 });
+  broken.input.payments.push({ id: "bp", creditId: "c1", date: "oops", amount: 1, kind: "partial" });
+  const r = parseStored(JSON.stringify(broken))!;
+  assert.equal(r.dropped, 2);
+  assert.equal(r.state.input.credits.length, sampleInput().credits.length);
+  assert.equal(r.state.input.incomes.length, 3);
+
+  const old = JSON.parse(JSON.stringify(good));
+  delete old.input.incomes;
+  delete old.input.payments;
+  old.input.settings.monthlyIncome = 40000;
+  old.input.credits = old.input.credits.map((c: any) => {
+    const { fullPayoffOnly, ...rest } = c;
+    return rest;
+  });
+  const m = parseStored(JSON.stringify(old))!;
+  assert.equal(m.dropped, 0);
+  assert.equal(m.state.input.incomes[0].amount, 40000);
+  assert.equal(m.state.input.credits[0].fullPayoffOnly, false);
+  assert.equal(parseStored("not json"), null);
+});
+
+import { addMonths as addM } from "./dates";
+
+test("credit due date: no payments before first due month; payoff-only deadline is met", () => {
+  const input = sampleInput();
+  const start = input.settings.startMonth;
+  input.credits[1].dueDate = `${addM(start, 2)}-15`;
+  input.credits[1].dueDay = 15;
+  const best = buildCandidates(input)[0];
+  for (const m of best.months.slice(0, 2)) {
+    const line = m.payments.find((p) => p.creditId === "c2");
+    assert.equal(line!.minPaid, 0);
+  }
+  const third = best.months[2].payments.find((p) => p.creditId === "c2")!;
+  assert.ok(third.minPaid > 0);
+  assert.equal(third.date, `${addM(start, 2)}-15`);
+
+  const input2 = sampleInput();
+  input2.credits.push({ id: "fp", name: "Позика", balance: 30000, apr: 0, minPayment: 0, dueDay: 1, prepayFeePct: 0, fullPayoffOnly: true, dueDate: `${addM(input2.settings.startMonth, 5)}-20` });
+  const b2 = buildCandidates(input2).find((c) => c.strategy.id === "avalanche:none")!;
+  assert.ok((b2.closeIndex["fp"] as number) <= 5, `closed at ${b2.closeIndex["fp"]}`);
+  assert.equal(b2.shortfallTotal, 0);
+});

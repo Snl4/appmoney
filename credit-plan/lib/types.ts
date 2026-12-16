@@ -24,6 +24,8 @@ export interface Credit {
   minPayment: number;
   dueDay: number;
   prepayFeePct: number;
+  fullPayoffOnly: boolean;
+  dueDate?: string;
 }
 
 export interface LivingItem {
@@ -90,6 +92,9 @@ export interface MonthRow {
   toBuffer: number;
   toSink: number;
   sinkEnd: number;
+  toPot: number;
+  potEnd: number;
+  potAdds: Record<string, number>;
   shortfall: number;
   debtEnd: number;
   bufferEnd: number;

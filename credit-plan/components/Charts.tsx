@@ -85,7 +85,7 @@ export function AllocationChart({ rows }: { rows: MonthRow[] }) {
     min: r.minTotal,
     extra: r.extraTotal,
     buffer: r.toBuffer,
-    sink: r.toSink,
+    sink: r.toSink + r.toPot,
   }));
   const totals = parts.map((p) => p.living + p.travel + p.min + p.extra + p.buffer + p.sink);
   const max = niceMax(Math.max(1, ...totals));

@@ -15,7 +15,7 @@ export function NumField({
   unit = "₴",
   hint,
   min = 0,
-  max,
+  max = 1e10,
   step,
   decimals,
 }: {
@@ -59,6 +59,31 @@ export function NumField({
           }}
         />
         <span className="unit">{unit}</span>
+      </div>
+      {hint && <span className="hint">{hint}</span>}
+    </div>
+  );
+}
+
+export function DateField({
+  label,
+  value,
+  onChange,
+  hint,
+  min,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  hint?: string;
+  min?: string;
+}) {
+  const id = useId();
+  return (
+    <div className="field">
+      <label htmlFor={id}>{label}</label>
+      <div className="input-wrap">
+        <input id={id} type="date" value={value} min={min} max="2100-12-31" onChange={(e) => onChange(e.target.value)} />
       </div>
       {hint && <span className="hint">{hint}</span>}
     </div>
