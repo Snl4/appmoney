@@ -1,0 +1,134 @@
+import { baselineMinimum, earlyPayoffScenarios, totalDebt, validate } from "./calc";
+import { addMonths, formatDayMonth, monthName, monthNameGen } from "./dates";
+import { monthsText, uah } from "./format";
+import type { Candidate, PlanInput, Recommendation } from "./types";
+
+export interface PlanStep {
+  date: string;
+  title: string;
+  detail: string;
+  amount: number;
+}
+
+export function firstMonthSteps(input: PlanInput, plan: Candidate, monthIndex = 0): PlanStep[] {
+  const row = plan.months[monthIndex];
+  if (!row) return [];
+  const name = (id: string) => input.credits.find((c) => c.id === id)?.name || "Кредит";
+  return row.payments
+    .filter((p) => p.minPaid + p.extraPaid > 0)
+    .map((p) => ({
+      date: p.date,
+      title: name(p.creditId),
+      amount: p.minPaid + p.extraPaid,
+      detail:
+        p.extraPaid > 0
+          ? `обов'язковий ${uah(p.minPaid)} + дострокова частина ${uah(p.extraPaid)}${p.closed ? " — кредит закривається" : ""}`
+          : `обов'язковий платіж${p.closed ? " — останній" : ""}`,
+    }));
+}
+
+export function closingTimeline(input: PlanInput, plan: Candidate) {
+  return input.credits
+    .filter((c) => c.balance > 0)
+    .map((c) => ({ id: c.id, name: c.name || "Кредит", index: plan.closeIndex[c.id] ?? null }))
+    .sort((a, b) => (a.index ?? 999) - (b.index ?? 999));
+}
+
+export function localRecommendation(
+  input: PlanInput,
+  candidates: Candidate[],
+  inputHash: string,
+  note?: string,
+): Recommendation {
+  const best = candidates[0];
+  const base = baselineMinimum(candidates);
+  const start = input.settings.startMonth;
+  const freeAt = best.debtFreeIndex;
+  const saved = base ? Math.max(0, base.totalInterest + base.totalFees - best.totalInterest - best.totalFees) : 0;
+  const goalText =
+    input.settings.goal === "interest"
+      ? "мінімізувати відсотки"
+      : input.settings.goal === "cash"
+        ? "швидше звільнити щомісячний грошовий потік"
+        : "зберегти фінансову подушку";
+
+  let headline: string;
+  if (best.stuck) {
+    headline = "За такого бюджету борг не вдається закрити за 10 років — потрібні зміни.";
+  } else if (input.credits.every((c) => c.balance <= 0)) {
+    headline = "Активних кредитів немає — зосередьтеся на подушці та витратах.";
+  } else {
+    headline = `Закрити всі кредити за ${monthsText((freeAt ?? 0) + 1)} (до кінця ${monthNameGen(addMonths(start, freeAt ?? 0))}), заощадивши ${uah(saved)} на відсотках.`;
+  }
+
+  const paragraphs: string[] = [];
+  paragraphs.push(
+    `Ваша мета — ${goalText}. Оптимізатор порахував ${candidates.length} сценаріїв (різні порядки погашення та частка коштів на подушку) і обрав «${best.short}».`,
+  );
+  const order = best.strategy.order;
+  if (order === "avalanche") {
+    const top = [...input.credits].filter((c) => c.balance > 0).sort((a, b) => b.apr - a.apr)[0];
+    if (top) paragraphs.push(`Усі вільні гроші спершу йдуть у кредит із найвищою ставкою — «${top.name || "кредит"}» (${top.apr}% річних): так кожна додаткова гривня економить найбільше відсотків.`);
+  } else if (order === "snowball") {
+    paragraphs.push("Спершу закривається кредит із найменшим залишком — це швидко прибирає окремі платежі й дає відчутний прогрес.");
+  } else if (order === "cashflow") {
+    paragraphs.push("Спершу закриваються кредити, які «з'їдають» найбільше щомісячного платежу відносно боргу, — так вільні кошти з'являються найшвидше.");
+  } else {
+    paragraphs.push("Вільних коштів недостатньо для дострокових внесків — план складається з обов'язкових платежів.");
+  }
+  const bufferNote =
+    best.strategy.bufferMode === "first"
+      ? "Спочатку добудовується подушка до цільової суми, і лише потім гроші йдуть на дострокове погашення."
+      : best.strategy.bufferMode === "half"
+        ? "Половина вільних коштів відкладається в подушку, друга половина іде на борг."
+        : "Усі вільні кошти йдуть на борг; подушка лишається на поточному рівні.";
+  if (best.strategy.order !== "minimum") paragraphs.push(bufferNote);
+  if (base && saved > 0) {
+    paragraphs.push(
+      `Порівняно з лише обов'язковими платежами: економія ${uah(saved)}, вільний від боргів стан — на ${Math.max(0, (base.debtFreeIndex ?? 120) - (freeAt ?? 0))} міс. швидше.`,
+    );
+  }
+
+  const risks: string[] = validate(input).map((w) => w.text);
+  if (best.shortfallMonths > 0) {
+    const m = best.months.find((x) => x.shortfall > 0);
+    risks.push(`Не вистачає ${uah(best.shortfallTotal)} загалом${m ? `, уже в місяці «${monthName(m.month)}»` : ""}, навіть після використання подушки — перенесіть поїздку або скоротіть витрати.`);
+  }
+  const tightTravel = best.months.find(
+    (m) => m.travel > 0 && m.extraTotal === 0 && m.shortfall === 0 && m.index < 24 && (m.index === 0 ? totalDebt(input.credits) : best.months[m.index - 1].debtEnd) > 0,
+  );
+  if (tightTravel) risks.push(`Місяць «${monthName(tightTravel.month)}»: витрати на подорожі забирають весь вільний залишок — дострокових внесків не буде.`);
+  if (input.credits.some((c) => c.prepayFeePct > 0 && c.balance > 0)) {
+    risks.push("Деякі кредити мають комісію за дострокове погашення — вона вже врахована в розрахунку.");
+  }
+  if (best.strategy.bufferMode === "none" && input.settings.bufferTarget > input.settings.bufferNow) {
+    risks.push(`Поки борги не закриті, подушка залишається нижчою за ціль (${uah(input.settings.bufferNow)} з ${uah(input.settings.bufferTarget)}) — оберіть мету «Зберегти подушку», якщо це важливо.`);
+  }
+
+  const tips: string[] = [];
+  if (best.strategy.order !== "minimum" && best.months.some((m) => m.toSink > 0)) {
+    tips.push("План заздалегідь відкладає гроші на заплановані поїздки, щоб великі витрати не зривали платежі за кредитами й не з'їдали подушку.");
+  }
+  const scen = earlyPayoffScenarios(input, best);
+  const good = scen.find((s) => s.affordableNow && s.netSaving > 500);
+  if (good) tips.push(`Є сенс погасити «${good.creditName}» достроково вже зараз: ${uah(good.cost)} дадуть економію близько ${uah(good.netSaving)}.`);
+  const zero = input.credits.find((c) => c.apr === 0 && c.balance > 0);
+  if (zero) tips.push(`«${zero.name || "Кредит"}» без відсотків — не поспішайте його гасити достроково, спершу закривайте дорожчі.`);
+  tips.push("Оновлюйте залишки після кожного платежу — план перераховується миттєво.");
+
+  return {
+    source: "local",
+    chosenId: best.strategy.id,
+    headline,
+    explanation: paragraphs.join("\n\n"),
+    risks,
+    tips,
+    generatedAt: new Date().toISOString(),
+    inputHash,
+    note,
+  };
+}
+
+export function stepDateLabel(date: string) {
+  return formatDayMonth(date);
+}
