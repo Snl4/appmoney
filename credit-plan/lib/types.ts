@@ -33,11 +33,20 @@ export interface TravelItem {
   repeat: "once" | "monthly";
 }
 
+export interface PaymentRecord {
+  id: string;
+  creditId: string;
+  date: string;
+  amount: number;
+  kind: "partial" | "full";
+}
+
 export interface PlanInput {
   settings: Settings;
   credits: Credit[];
   living: LivingItem[];
   travel: TravelItem[];
+  payments: PaymentRecord[];
 }
 
 export type Order = "avalanche" | "snowball" | "cashflow" | "minimum";

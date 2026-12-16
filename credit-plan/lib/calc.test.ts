@@ -44,3 +44,20 @@ test("sinking fund prevents buffer drain in travel month", () => {
   const prev = best.months[travelRow.index - 1];
   assert.ok(travelRow.bufferEnd >= prev.bufferEnd - 1, "buffer should not be drained");
 });
+
+import { applyPayments, creditStatus } from "./payments";
+
+test("partial and full payments change balances", () => {
+  const input = sampleInput();
+  input.payments = [
+    { id: "a", creditId: "c1", date: "2026-12-01", amount: 8000, kind: "partial" },
+    { id: "b", creditId: "c3", date: "2026-12-02", amount: 21000, kind: "full" },
+  ];
+  const eff = applyPayments(input);
+  assert.equal(eff.credits.find((c) => c.id === "c1")!.balance, 40000);
+  assert.equal(eff.credits.find((c) => c.id === "c3")!.balance, 0);
+  const st = creditStatus(input.credits[2], input.payments);
+  assert.equal(st.paidOffDate, "2026-12-02");
+  const best = buildCandidates(eff)[0];
+  assert.equal(best.closeIndex["c3"], 0);
+});

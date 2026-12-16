@@ -3,15 +3,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { buildCandidates, planSignature } from "@/lib/calc";
 import { localRecommendation } from "@/lib/explain";
+import { applyPayments } from "@/lib/payments";
 import { usePlanStore } from "@/lib/store";
 import type { Recommendation } from "@/lib/types";
 import { Hero } from "./Hero";
 import { Result } from "./Result";
+import { PaymentsStep } from "./Payments";
 import { CreditsStep, LivingStep, MoneyStep, TravelStep } from "./Steps";
 
 const STEPS = [
   { id: "money", label: "Гроші" },
   { id: "credits", label: "Кредити" },
+  { id: "payments", label: "Платежі" },
   { id: "travel", label: "Дорога" },
   { id: "living", label: "Життя" },
   { id: "plan", label: "План" },
@@ -30,7 +33,8 @@ export function Planner() {
   const [message, setMessage] = useState<string | null>(null);
 
   const sig = useMemo(() => planSignature(input), [input]);
-  const candidates = useMemo(() => buildCandidates(input), [input]);
+  const planInput = useMemo(() => applyPayments(input), [input]);
+  const candidates = useMemo(() => buildCandidates(planInput), [planInput]);
   const rec = state.recommendation;
   const stale = Boolean(rec && rec.inputHash !== sig);
 
@@ -74,12 +78,12 @@ export function Planner() {
   );
 
   const refresh = useCallback(() => {
-    const local = localRecommendation(input, candidates, sig);
+    const local = localRecommendation(planInput, candidates, sig);
     store.setRecommendation(local);
     store.setSelectedId(null);
     void requestAi(local);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [input, candidates, sig, requestAi]);
+  }, [input, planInput, candidates, sig, requestAi]);
 
   const autoRan = useRef<string | null>(null);
   useEffect(() => {
@@ -138,7 +142,7 @@ export function Planner() {
           <div className="planner-head">
             <div>
               <h2>Ваш фінансовий план</h2>
-              <p>Заповніть чотири кроки — і отримаєте рекомендацію, куди спрямувати кожну гривню.</p>
+              <p>Заповніть кроки — і отримаєте рекомендацію, куди спрямувати кожну гривню.</p>
             </div>
             <div className="tools">
               <button className="btn ghost small" onClick={store.loadSample}>Підставити приклад</button>
@@ -177,11 +181,12 @@ export function Planner() {
 
           {step === "money" && <MoneyStep input={input} update={store.setInput} />}
           {step === "credits" && <CreditsStep input={input} update={store.setInput} />}
+          {step === "payments" && <PaymentsStep input={input} update={store.setInput} />}
           {step === "travel" && <TravelStep input={input} update={store.setInput} />}
           {step === "living" && <LivingStep input={input} update={store.setInput} />}
           {step === "plan" && (
             <Result
-              input={input}
+              input={planInput}
               candidates={candidates}
               rec={rec}
               loading={loading}

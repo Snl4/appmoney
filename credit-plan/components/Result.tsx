@@ -155,7 +155,7 @@ export function Result({
       <div className="tabs" role="tablist">
         {(
           [
-            ["pay", "Платежі"],
+            ["pay", "Графік платежів"],
             ["money", "Гроші по місяцях"],
             ["early", "Дострокове погашення"],
             ["compare", "Порівняння сценаріїв"],
