@@ -343,3 +343,7 @@ tr.click:hover td { background: rgba(63, 224, 197, 0.06); }
 .backup .banner { margin-top: 0; }
 .backup .banner .tools { display: flex; gap: 8px; flex-wrap: wrap; }
 .dot.off { background: var(--muted); box-shadow: none; }
+
+.cal-summary { display: flex; flex-wrap: wrap; gap: 8px 28px; margin: 0 0 18px; color: var(--muted); font-size: 15px; }
+.cal-summary b { color: var(--text); font-family: var(--display); font-weight: 600; margin-left: 4px; }
+.cal-summary small { color: var(--muted); }

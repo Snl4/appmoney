@@ -1,8 +1,8 @@
 "use client";
 
-import { incomeInMonth, livingTotal, recurringIncome, totalMinPayments } from "@/lib/calc";
+import { incomeInMonth, livingTotal, planStartDate, recurringIncome, totalMinPayments } from "@/lib/calc";
 import { creditStatus } from "@/lib/payments";
-import { addMonths, currentMonth, monthName } from "@/lib/dates";
+import { addMonths, currentMonth, formatDate, monthName } from "@/lib/dates";
 import { uah, uid } from "@/lib/format";
 import type { Credit, Goal, IncomeItem, LivingItem, PlanInput, TravelItem } from "@/lib/types";
 import { DateField, NumField, TextField, TrashIcon } from "./ui";
@@ -31,13 +31,12 @@ export function MoneyStep({ input, update }: { input: PlanInput; update: Update 
         <NumField label="Вільні кошти зараз" value={s.cashOnHand} onChange={(n) => set({ cashOnHand: n })} hint="Можна одразу спрямувати в борги" />
         <NumField label="Поточна подушка безпеки" value={s.bufferNow} onChange={(n) => set({ bufferNow: n })} hint="Резерв, який не чіпаємо без потреби" />
         <NumField label="Цільова подушка" value={s.bufferTarget} onChange={(n) => set({ bufferTarget: n })} hint="До якої суми її варто довести" />
-        <div className="field">
-          <label htmlFor="start">Початок плану</label>
-          <div className="input-wrap">
-            <input id="start" type="month" value={s.startMonth} onChange={(e) => e.target.value && set({ startMonth: e.target.value })} />
-          </div>
-          <span className="hint">Перший місяць розрахунку: {monthName(s.startMonth)}</span>
-        </div>
+        <DateField
+          label="Початок плану (з якого дня)"
+          value={planStartDate(s)}
+          onChange={(v) => v && set({ startDate: v, startMonth: v.slice(0, 7) })}
+          hint="Платежі й надходження до цього дня вважаємо вже зробленими"
+        />
       </div>
 
       <div className="section-label">Чого ви хочете найбільше</div>
@@ -270,33 +269,36 @@ export function LivingStep({ input, update }: { input: PlanInput; update: Update
 }
 
 function IncomePanel({ input, update }: { input: PlanInput; update: Update }) {
-  const start = input.settings.startMonth || currentMonth();
+  const startDay = planStartDate(input.settings);
   const setItem = (id: string, patch: Partial<IncomeItem>) =>
     update((i) => ({ ...i, incomes: i.incomes.map((x) => (x.id === id ? { ...x, ...patch } : x)) }));
+  const setDate = (id: string, date: string) => {
+    if (!date) return;
+    setItem(id, { date, month: date.slice(0, 7), dateApprox: false });
+  };
   const add = (repeat: IncomeItem["repeat"]) =>
-    update((i) => ({
-      ...i,
-      incomes: [
-        ...i.incomes,
-        {
-          id: uid(),
-          name: repeat === "monthly" ? "Щомісячний дохід" : "Разове надходження",
-          amount: 0,
-          month: repeat === "monthly" ? start : addMonths(start, 1),
-          repeat,
-        },
-      ],
-    }));
+    update((i) => {
+      const d = planStartDate(i.settings);
+      return {
+        ...i,
+        incomes: [
+          ...i.incomes,
+          { id: uid(), name: repeat === "monthly" ? "Зарплата" : "Разове надходження", amount: 0, month: d.slice(0, 7), date: d, repeat },
+        ],
+      };
+    });
   const remove = (id: string) => update((i) => ({ ...i, incomes: i.incomes.filter((x) => x.id !== id) }));
   const monthly = recurringIncome(input);
   const once = input.incomes.filter((x) => x.repeat === "once").reduce((s, x) => s + x.amount, 0);
+  const startMonth = startDay.slice(0, 7);
   return (
     <div className="income-panel" aria-labelledby="t-income">
       <div className="section-label" id="t-income" style={{ marginTop: 6 }}>
         Отримаю кошти
       </div>
-      <p className="muted" style={{ margin: "-6px 0 16px", maxWidth: 640 }}>
-        Додайте кілька джерел: зарплата, підробіток, оренда, премія. Щомісячні діють від обраного місяця, разові — лише в одному місяці.
+      <p className="muted" style={{ margin: "-6px 0 16px", maxWidth: 680 }}>
+        Додайте кожне надходження з точною датою — план розкладе платежі за днями. <b>Щомісяця</b> — повторюється цього числа кожного місяця, починаючи з обраної дати;{" "}
+        <b>Одноразово</b> — лише в цей день. Надходження до дати початку плану вважаємо вже отриманими (вони мають бути у «Вільних коштах зараз»).
       </p>
       <div className="rows">
         {input.incomes.map((x) => (
@@ -308,20 +310,28 @@ function IncomePanel({ input, update }: { input: PlanInput; update: Update }) {
               </button>
             </div>
             <div className="row-fields">
-              <NumField label={x.repeat === "monthly" ? "Сума щомісяця" : "Сума"} value={x.amount} onChange={(n) => setItem(x.id, { amount: n })} />
-              <div className="field">
-                <label>{x.repeat === "monthly" ? "Починаючи з" : "Місяць отримання"}</label>
-                <div className="input-wrap">
-                  <input type="month" value={x.month} onChange={(e) => e.target.value && setItem(x.id, { month: e.target.value })} />
-                </div>
-              </div>
+              <NumField label="Сума" value={x.amount} onChange={(n) => setItem(x.id, { amount: n })} />
+              <DateField
+                label={x.repeat === "monthly" ? "Перше надходження (дата)" : "Дата надходження"}
+                value={x.date ?? `${x.month}-28`}
+                onChange={(v) => setDate(x.id, v)}
+                hint={
+                  x.dateApprox
+                    ? "Дату перенесено зі старих даних орієнтовно — уточніть"
+                    : x.repeat === "monthly"
+                      ? `Далі щомісяця ${Number((x.date ?? `${x.month}-28`).slice(8, 10))}-го числа`
+                      : undefined
+                }
+              />
               <div className="field">
                 <label>Як часто</label>
-                <div className="input-wrap">
-                  <select value={x.repeat} onChange={(e) => setItem(x.id, { repeat: e.target.value as IncomeItem["repeat"] })}>
-                    <option value="monthly">Щомісяця</option>
-                    <option value="once">Одноразово</option>
-                  </select>
+                <div className="seg" role="group" aria-label="Як часто">
+                  <button type="button" aria-pressed={x.repeat === "monthly"} onClick={() => setItem(x.id, { repeat: "monthly" })}>
+                    Щомісяця
+                  </button>
+                  <button type="button" aria-pressed={x.repeat === "once"} onClick={() => setItem(x.id, { repeat: "once" })}>
+                    Одноразово
+                  </button>
                 </div>
               </div>
             </div>
@@ -335,10 +345,10 @@ function IncomePanel({ input, update }: { input: PlanInput; update: Update }) {
       )}
       <div className="add-row">
         <button className="btn ghost" onClick={() => add("monthly")}>
-          + Щомісячний дохід
+          + Щомісячний дохід (зарплата)
         </button>
         <button className="btn ghost" onClick={() => add("once")}>
-          + Разове надходження
+          + Разове надходження на дату
         </button>
       </div>
       {input.incomes.length > 0 && (
@@ -352,7 +362,7 @@ function IncomePanel({ input, update }: { input: PlanInput; update: Update }) {
             </span>
           )}
           <span>
-            У місяці старту <b>{uah(incomeInMonth(input, start))}</b>
+            Від {formatDate(startDay)} до кінця місяця <b>{uah(incomeInMonth(input, startMonth, startDay))}</b>
           </span>
         </div>
       )}

@@ -1,4 +1,4 @@
-import { addMonths, currentMonth } from "./dates";
+import { addDaysISO, addMonths, currentMonth } from "./dates";
 import { todayISO } from "./payments";
 
 function nextDue(day: number): string {
@@ -16,6 +16,7 @@ import type { PlanInput } from "./types";
 
 export function sampleInput(): PlanInput {
   const start = currentMonth();
+  const today = todayISO();
   return {
     settings: {
       cashOnHand: 25000,
@@ -25,9 +26,9 @@ export function sampleInput(): PlanInput {
       startMonth: start,
     },
     incomes: [
-      { id: "i1", name: "Зарплата", amount: 52000, month: start, repeat: "monthly" },
-      { id: "i2", name: "Підробіток", amount: 10000, month: start, repeat: "monthly" },
-      { id: "i3", name: "Премія", amount: 15000, month: addMonths(start, 2), repeat: "once" },
+      { id: "i1", name: "Зарплата", amount: 52000, month: today.slice(0, 7), date: today, repeat: "monthly" },
+      { id: "i2", name: "Підробіток", amount: 10000, month: addDaysISO(today, 3).slice(0, 7), date: addDaysISO(today, 3), repeat: "monthly" },
+      { id: "i3", name: "Премія", amount: 15000, month: addMonths(start, 2), date: `${addMonths(start, 2)}-15`, repeat: "once" },
     ],
     credits: [
       { id: "c1", name: "Кредитна картка", balance: 48000, apr: 42, minPayment: 2400, dueDay: 5, dueDate: nextDue(5), prepayFeePct: 0, fullPayoffOnly: false },

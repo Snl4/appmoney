@@ -6,6 +6,7 @@ export interface Settings {
   bufferTarget: number;
   goal: Goal;
   startMonth: string;
+  startDate?: string;
 }
 
 export interface IncomeItem {
@@ -14,6 +15,8 @@ export interface IncomeItem {
   amount: number;
   month: string;
   repeat: "once" | "monthly";
+  date?: string;
+  dateApprox?: boolean;
 }
 
 export interface Credit {

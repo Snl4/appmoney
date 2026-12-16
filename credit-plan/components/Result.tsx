@@ -1,14 +1,15 @@
 "use client";
 
 import { useState } from "react";
-import { baselineMinimum, earlyPayoffScenarios, totalDebt, validate } from "@/lib/calc";
+import { baselineMinimum, earlyPayoffScenarios, planStartDate, totalDebt, validate } from "@/lib/calc";
+import { buildLedger } from "@/lib/ledger";
 import { addMonths, formatDate, formatDayMonth, monthName } from "@/lib/dates";
 import { closingTimeline, firstMonthSteps } from "@/lib/explain";
 import { monthsText, uah } from "@/lib/format";
 import type { Candidate, PlanInput, Recommendation } from "@/lib/types";
 import { ALLOC_COLORS, AllocationChart, DebtChart } from "./Charts";
 
-type Tab = "pay" | "money" | "early" | "compare";
+type Tab = "cal" | "pay" | "money" | "early" | "compare";
 
 export function Result({
   input,
@@ -29,7 +30,8 @@ export function Result({
   onSelect: (id: string | null) => void;
   onRefresh: () => void;
 }) {
-  const [tab, setTab] = useState<Tab>("pay");
+  const [tab, setTab] = useState<Tab>("cal");
+  const [calIdx, setCalIdx] = useState(0);
   const [monthIdx, setMonthIdx] = useState(0);
   const base = baselineMinimum(candidates)!;
   const warnings = validate(input);
@@ -40,7 +42,7 @@ export function Result({
   const row0 = plan.months[0];
   const recommended = rec ? candidates.find((c) => c.strategy.id === rec.chosenId) : candidates[0];
   const differs = recommended && plan.strategy.id !== recommended.strategy.id;
-  const start = input.settings.startMonth;
+  const start = planStartDate(input.settings).slice(0, 7);
   const paragraphs = (rec?.explanation ?? "").split(/\n{2,}/).filter(Boolean);
   const steps = firstMonthSteps(input, plan, monthIdx);
   const stepsTotal = steps.filter((x) => !x.reserve).reduce((s, x) => s + x.amount, 0);
@@ -48,6 +50,11 @@ export function Result({
   const closing = closingTimeline(input, plan);
   const scen = earlyPayoffScenarios(input, plan);
   const hasDebt = debt > 0;
+  const ledgers = [0, 1, 2].map((i) => buildLedger(input, plan, i)).filter(Boolean) as NonNullable<ReturnType<typeof buildLedger>>[];
+  const ledger = buildLedger(input, plan, Math.min(calIdx, plan.months.length - 1));
+  const gapWarnings = ledgers.flatMap((l) =>
+    l.gaps.slice(0, 1).map((g) => `Касовий розрив ${formatDate(g.date)}: бракує ${uah(g.short)}${g.until ? ` до надходження ${formatDate(g.until)}` : ""}. Платежі за датами не покриті наявними коштами.`),
+  );
 
   return (
     <section className="panel" aria-labelledby="t-plan">
@@ -56,11 +63,16 @@ export function Result({
         <span>рекомендація та розрахунок</span>
       </div>
 
-      {warnings.length > 0 && (
+      {(warnings.length > 0 || gapWarnings.length > 0) && (
         <div className="warnings" role="alert">
           {warnings.map((w, i) => (
             <div key={i} className={`warn ${w.level}`}>
               {w.text}
+            </div>
+          ))}
+          {gapWarnings.map((t, i) => (
+            <div key={`g${i}`} className="warn danger">
+              {t}
             </div>
           ))}
         </div>
@@ -119,7 +131,13 @@ export function Result({
           <small>Відсотки та комісії</small>
           <strong>{uah(planCost)}</strong>
           {hasDebt && (
-            <em className={saved > 0 ? "" : "bad"}>{saved > 0 ? `на ${uah(saved)} менше, ніж за мінімальними платежами` : "як і за мінімальними платежами"}</em>
+            <em className={saved > 0 || planCost <= 0 ? "" : "bad"}>
+              {planCost <= 0 && baseCost <= 0
+                ? "ставки 0% — відсотків немає"
+                : saved > 0
+                  ? `на ${uah(saved)} менше, ніж за мінімальними платежами`
+                  : "як і за мінімальними платежами"}
+            </em>
           )}
         </div>
         <div className="kpi">
@@ -156,6 +174,7 @@ export function Result({
       <div className="tabs" role="tablist">
         {(
           [
+            ["cal", "Календар грошей"],
             ["pay", "Графік платежів"],
             ["money", "Гроші по місяцях"],
             ["early", "Дострокове погашення"],
@@ -167,6 +186,95 @@ export function Result({
           </button>
         ))}
       </div>
+
+      {tab === "cal" && ledger && (
+        <div>
+          <div className="month-picker">
+            <label htmlFor="cm" className="muted">
+              Місяць:
+            </label>
+            <select id="cm" value={Math.min(calIdx, plan.months.length - 1)} onChange={(e) => setCalIdx(Number(e.target.value))}>
+              {plan.months.slice(0, 24).map((m) => (
+                <option key={m.month} value={m.index}>
+                  {monthName(m.month)}
+                </option>
+              ))}
+            </select>
+            <span className="muted">
+              Початок: {formatDate(ledger.startDay)} · залишок {uah(ledger.opening)}
+            </span>
+          </div>
+          <div className="cal-summary">
+            <span>
+              Надходження <b>{uah(ledger.incomeTotal)}</b>
+            </span>
+            <span>
+              Життя та дорога <b>{uah(ledger.envelope.total)}</b>
+            </span>
+            <span>
+              Наприкінці місяця <b>{uah(ledger.endCash)}</b> <small>(подушка {uah(ledger.buffer)} · резерв {uah(ledger.reserve)})</small>
+            </span>
+            <span>
+              Найменший залишок <b>{uah(ledger.minCash.amount)}</b> <small>({formatDayMonth(ledger.minCash.date)})</small>
+            </span>
+          </div>
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Дата</th>
+                  <th>Подія</th>
+                  <th className="num">Сума</th>
+                  <th>З якого надходження</th>
+                  <th className="num">Залишок</th>
+                </tr>
+              </thead>
+              <tbody>
+                {ledger.events.map((e, i) => (
+                  <tr key={i} className={e.kind === "income" ? "sel" : ""}>
+                    <td style={{ whiteSpace: "nowrap" }}>{formatDayMonth(e.date)}</td>
+                    <td>
+                      <strong>{e.title}</strong>
+                      <div className="muted" style={{ fontSize: 13 }}>
+                        {e.detail}
+                      </div>
+                    </td>
+                    <td className="num" style={{ color: e.kind === "income" ? "var(--lime)" : undefined, whiteSpace: "nowrap" }}>
+                      {e.kind === "income" ? "+" : "−"}
+                      {uah(e.amount)}
+                    </td>
+                    <td style={{ fontSize: 13 }} className="muted">
+                      {e.sources.map((s) => `${s.label}: ${uah(s.amount)}`).join("; ") || "—"}
+                    </td>
+                    <td className="num" style={{ color: e.balanceAfter < 0 ? "var(--coral)" : undefined }}>
+                      {uah(e.balanceAfter)}
+                    </td>
+                  </tr>
+                ))}
+                {ledger.envelope.total > 0 && (
+                  <tr>
+                    <td>протягом місяця</td>
+                    <td>
+                      <strong>Життя та дорога</strong>
+                      <div className="muted" style={{ fontSize: 13 }}>
+                        витрачається рівномірно по днях
+                      </div>
+                    </td>
+                    <td className="num">−{uah(ledger.envelope.total)}</td>
+                    <td style={{ fontSize: 13 }} className="muted">
+                      {ledger.envelope.sources.map((s) => `${s.label}: ${uah(s.amount)}`).join("; ") || "—"}
+                    </td>
+                    <td className="num">{uah(ledger.endCash)}</td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+          <p className="muted" style={{ fontSize: 14 }}>
+            Платежі беруться з найстарішого надходження (за датою). Дострокові внески й закриття призначаються на день, коли гроші вже надійшли і залишок не йде в мінус.
+          </p>
+        </div>
+      )}
 
       {tab === "pay" && (
         <div className="cols">
