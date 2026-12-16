@@ -1,11 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { buildCandidates, planSignature } from "@/lib/calc";
 import { localRecommendation } from "@/lib/explain";
 import { applyPayments } from "@/lib/payments";
 import { usePlanStore } from "@/lib/store";
-import type { Recommendation } from "@/lib/types";
+import type { Candidate, Recommendation } from "@/lib/types";
 import { Hero } from "./Hero";
 import { Result } from "./Result";
 import { PaymentsStep } from "./Payments";
@@ -34,11 +34,14 @@ export function Planner() {
 
   const sig = useMemo(() => planSignature(input), [input]);
   const planInput = useMemo(() => applyPayments(input), [input]);
-  const candidates = useMemo(() => buildCandidates(planInput), [planInput]);
+  const onPlan = step === "plan";
+  const deferredPlanInput = useDeferredValue(planInput);
+  const candidates = useMemo<Candidate[]>(() => (onPlan ? buildCandidates(deferredPlanInput) : []), [onPlan, deferredPlanInput]);
   const rec = state.recommendation;
   const stale = Boolean(rec && rec.inputHash !== sig);
 
   const plan = useMemo(() => {
+    if (candidates.length === 0) return null;
     const id = state.selectedId ?? rec?.chosenId ?? candidates[0].strategy.id;
     return candidates.find((c) => c.strategy.id === id) ?? candidates[0];
   }, [candidates, state.selectedId, rec]);
@@ -78,7 +81,8 @@ export function Planner() {
   );
 
   const refresh = useCallback(() => {
-    const local = localRecommendation(planInput, candidates, sig);
+    const list = candidates.length ? candidates : buildCandidates(planInput);
+    const local = localRecommendation(planInput, list, sig);
     store.setRecommendation(local);
     store.setSelectedId(null);
     void requestAi(local);
@@ -88,7 +92,7 @@ export function Planner() {
   const autoRan = useRef<string | null>(null);
   useEffect(() => {
     if (step !== "plan" || !ready) return;
-    if (input.credits.length === 0 && input.settings.monthlyIncome === 0) return;
+    if (input.credits.length === 0 && !input.incomes.some((i) => i.amount > 0)) return;
     if (rec && rec.inputHash === sig) return;
     if (autoRan.current === sig) return;
     autoRan.current = sig;
@@ -125,11 +129,12 @@ export function Planner() {
     setTimeout(() => plannerRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 30);
   };
 
-  const startSample = () => {
-    store.loadSample();
+  const loadSample = store.loadSample;
+  const startSample = useCallback(() => {
+    loadSample();
     setStep("plan");
     setTimeout(scrollToPlanner, 60);
-  };
+  }, [loadSample, scrollToPlanner]);
 
   return (
     <>
@@ -184,7 +189,7 @@ export function Planner() {
           {step === "payments" && <PaymentsStep input={input} update={store.setInput} />}
           {step === "travel" && <TravelStep input={input} update={store.setInput} />}
           {step === "living" && <LivingStep input={input} update={store.setInput} />}
-          {step === "plan" && (
+          {step === "plan" && plan && (
             <Result
               input={planInput}
               candidates={candidates}

@@ -96,7 +96,7 @@ export async function POST(req: Request) {
 
   const payload = {
     goal: input.settings.goal,
-    monthlyIncome: input.settings.monthlyIncome,
+    incomes: input.incomes.map((i) => ({ name: i.name, amount: i.amount, month: i.month, repeat: i.repeat })),
     cashOnHand: input.settings.cashOnHand,
     buffer: { now: input.settings.bufferNow, target: input.settings.bufferTarget },
     livingPerMonth: input.living.reduce((s, l) => s + l.amount, 0),

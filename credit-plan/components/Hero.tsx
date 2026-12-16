@@ -1,6 +1,7 @@
+import { memo } from "react";
 import { LogoMark } from "./ui";
 
-export function Hero({ onStart, onSample }: { onStart: () => void; onSample: () => void }) {
+export const Hero = memo(function Hero({ onStart, onSample }: { onStart: () => void; onSample: () => void }) {
   return (
     <header className="hero">
       <svg className="hero-art" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice" aria-hidden>
@@ -64,4 +65,4 @@ export function Hero({ onStart, onSample }: { onStart: () => void; onSample: () 
       </div>
     </header>
   );
-}
+});

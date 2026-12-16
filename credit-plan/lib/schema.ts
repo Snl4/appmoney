@@ -6,13 +6,24 @@ const month = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
 
 export const planInputSchema = z.object({
   settings: z.object({
-    monthlyIncome: money,
     cashOnHand: money,
     bufferNow: money,
     bufferTarget: money,
     goal: z.enum(["interest", "cash", "buffer"]),
     startMonth: month,
   }),
+  incomes: z
+    .array(
+      z.object({
+        id: z.string().max(40),
+        name,
+        amount: money,
+        month,
+        repeat: z.enum(["once", "monthly"]),
+      }),
+    )
+    .max(40)
+    .default([]),
   credits: z
     .array(
       z.object({

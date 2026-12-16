@@ -32,7 +32,7 @@ test("early payoff scenarios", () => {
 
 test("warnings when income too low", () => {
   const input = sampleInput();
-  input.settings.monthlyIncome = 20000;
+  input.incomes = [{ id: "x", name: "x", amount: 20000, month: input.settings.startMonth, repeat: "monthly" }];
   assert.ok(validate(input).some((w) => w.level === "danger"));
 });
 
@@ -60,4 +60,19 @@ test("partial and full payments change balances", () => {
   assert.equal(st.paidOffDate, "2026-12-02");
   const best = buildCandidates(eff)[0];
   assert.equal(best.closeIndex["c3"], 0);
+});
+
+import { incomeInMonth, recurringIncome } from "./calc";
+import { addMonths } from "./dates";
+
+test("multiple income sources: monthly + one-off", () => {
+  const input = sampleInput();
+  const start = input.settings.startMonth;
+  assert.equal(recurringIncome(input), 62000);
+  assert.equal(incomeInMonth(input, start), 62000);
+  assert.equal(incomeInMonth(input, addMonths(start, 2)), 77000);
+  const base = buildCandidates(input)[0];
+  input.incomes = input.incomes.filter((i) => i.repeat === "monthly");
+  const noBonus = buildCandidates(input)[0];
+  assert.ok(base.totalInterest <= noBonus.totalInterest);
 });
