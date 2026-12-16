@@ -328,3 +328,18 @@ tr.click:hover td { background: rgba(63, 224, 197, 0.06); }
 .list li .icon-btn { align-self: center; width: 34px; height: 34px; }
 .list .when { width: 130px; }
 @media (max-width: 640px) { .list .when { width: 92px; } .list li { flex-wrap: wrap; } }
+
+.check { display: flex; gap: 12px; align-items: flex-start; margin: 0 0 16px; padding: 12px 14px; border: 1px dashed var(--line-strong); border-radius: 12px; cursor: pointer; }
+.check input { width: 20px; height: 20px; margin-top: 3px; accent-color: var(--lime); flex: none; }
+.check b { font-weight: 600; }
+.check small { display: block; color: var(--muted); font-size: 13px; }
+.quick-note { grid-column: 1 / -1; padding: 10px 14px; border-radius: 10px; background: rgba(255, 194, 77, 0.1); border: 1px solid rgba(255, 194, 77, 0.35); color: #ffe2a3; font-size: 14px; }
+.seg button[disabled] { opacity: 0.35; cursor: not-allowed; }
+
+/* ---------- BACKUP ---------- */
+.backup { margin: 4px 0 22px; padding: 14px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.backup-row { display: flex; flex-wrap: wrap; gap: 12px 20px; justify-content: space-between; align-items: center; }
+.backup-status { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 14px; }
+.backup .banner { margin-top: 0; }
+.backup .banner .tools { display: flex; gap: 8px; flex-wrap: wrap; }
+.dot.off { background: var(--muted); box-shadow: none; }

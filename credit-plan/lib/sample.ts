@@ -18,10 +18,10 @@ export function sampleInput(): PlanInput {
       { id: "i3", name: "Премія", amount: 15000, month: addMonths(start, 2), repeat: "once" },
     ],
     credits: [
-      { id: "c1", name: "Кредитна картка", balance: 48000, apr: 42, minPayment: 2400, dueDay: 5, prepayFeePct: 0 },
-      { id: "c2", name: "Споживчий кредит", balance: 135000, apr: 28, minPayment: 6200, dueDay: 15, prepayFeePct: 1 },
-      { id: "c3", name: "Розстрочка на техніку", balance: 21000, apr: 0, minPayment: 3500, dueDay: 20, prepayFeePct: 0 },
-      { id: "c4", name: "Автокредит", balance: 320000, apr: 17, minPayment: 9800, dueDay: 25, prepayFeePct: 2 },
+      { id: "c1", name: "Кредитна картка", balance: 48000, apr: 42, minPayment: 2400, dueDay: 5, prepayFeePct: 0, fullPayoffOnly: false },
+      { id: "c2", name: "Споживчий кредит", balance: 135000, apr: 28, minPayment: 6200, dueDay: 15, prepayFeePct: 1, fullPayoffOnly: false },
+      { id: "c3", name: "Розстрочка на техніку", balance: 21000, apr: 0, minPayment: 3500, dueDay: 20, prepayFeePct: 0, fullPayoffOnly: false },
+      { id: "c4", name: "Автокредит", balance: 320000, apr: 17, minPayment: 9800, dueDay: 25, prepayFeePct: 2, fullPayoffOnly: false },
     ],
     living: [
       { id: "l1", name: "Оренда та комуналка", amount: 14000 },

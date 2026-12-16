@@ -61,7 +61,7 @@ export function CreditsStep({ input, update }: { input: PlanInput; update: Updat
       ...i,
       credits: [
         ...i.credits,
-        { id: uid(), name: `Кредит ${i.credits.length + 1}`, balance: 0, apr: 0, minPayment: 0, dueDay: 10, prepayFeePct: 0 },
+        { id: uid(), name: `Кредит ${i.credits.length + 1}`, balance: 0, apr: 0, minPayment: 0, dueDay: 10, prepayFeePct: 0, fullPayoffOnly: false },
       ],
     }));
   const remove = (id: string) =>
@@ -82,6 +82,13 @@ export function CreditsStep({ input, update }: { input: PlanInput; update: Updat
                 <TrashIcon />
               </button>
             </div>
+            <label className="check">
+              <input type="checkbox" checked={c.fullPayoffOnly} onChange={(e) => setCredit(c.id, { fullPayoffOnly: e.target.checked })} />
+              <span>
+                <b>Лише повне закриття</b> — без щомісячних платежів
+                <small>Кредит не має графіка платежів: план відкладатиме гроші й закриє його одним платежем.</small>
+              </span>
+            </label>
             <div className="row-fields">
               <NumField
                 label={input.payments.some((p) => p.creditId === c.id) ? "Початковий залишок" : "Залишок боргу"}
@@ -90,8 +97,12 @@ export function CreditsStep({ input, update }: { input: PlanInput; update: Updat
                 hint={input.payments.some((p) => p.creditId === c.id) ? `Зараз після платежів: ${uah(creditStatus(c, input.payments).current)}` : undefined}
               />
               <NumField label="Ставка річних" unit="%" decimals value={c.apr} max={500} onChange={(n) => setCredit(c.id, { apr: n })} />
-              <NumField label="Мін. платіж / міс" value={c.minPayment} onChange={(n) => setCredit(c.id, { minPayment: n })} />
-              <NumField label="День платежу" unit="число" min={1} max={31} value={c.dueDay} onChange={(n) => setCredit(c.id, { dueDay: Math.max(1, Math.round(n)) })} />
+              {!c.fullPayoffOnly && (
+                <>
+                  <NumField label="Мін. платіж / міс" value={c.minPayment} onChange={(n) => setCredit(c.id, { minPayment: n })} />
+                  <NumField label="День платежу" unit="число" min={1} max={31} value={c.dueDay} onChange={(n) => setCredit(c.id, { dueDay: Math.max(1, Math.round(n)) })} />
+                </>
+              )}
               <NumField label="Комісія за дострокове" unit="%" decimals max={30} value={c.prepayFeePct} onChange={(n) => setCredit(c.id, { prepayFeePct: n })} />
             </div>
           </div>

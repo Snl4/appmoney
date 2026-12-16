@@ -23,10 +23,15 @@ export function PaymentsStep({ input, update }: { input: PlanInput; update: Upda
 
   const selected = statuses.find((s) => s.credit.id === creditId) ?? open[0] ?? null;
   const remaining = selected?.current ?? 0;
+  const fullOnly = Boolean(selected?.credit.fullPayoffOnly);
 
   useEffect(() => {
     if (!open.some((s) => s.credit.id === creditId) && open[0]) setCreditId(open[0].credit.id);
   }, [open, creditId]);
+
+  useEffect(() => {
+    if (fullOnly && kind !== "full") setKind("full");
+  }, [fullOnly, kind]);
 
   useEffect(() => {
     if (kind === "full" && !touched) setAmount(Math.round(remaining * 100) / 100);
@@ -44,7 +49,7 @@ export function PaymentsStep({ input, update }: { input: PlanInput; update: Upda
   const save = () => {
     if (!selected) return;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return setMsg({ ok: false, text: "Вкажіть дату платежу." });
-    const isFull = kind === "full" || amount >= remaining - 0.005;
+    const isFull = fullOnly || kind === "full" || amount >= remaining - 0.005;
     if (!isFull && amount <= 0) return setMsg({ ok: false, text: "Вкажіть суму платежу." });
     const finalAmount = isFull && amount <= 0 ? remaining : amount;
     const rec = { id: uid(), creditId: selected.credit.id, date, amount: finalAmount, kind: (isFull ? "full" : "partial") as Kind };
@@ -95,7 +100,7 @@ export function PaymentsStep({ input, update }: { input: PlanInput; update: Upda
           <div className="field">
             <label>Тип</label>
             <div className="seg" role="group" aria-label="Тип платежу">
-              <button type="button" aria-pressed={kind === "partial"} onClick={() => { setKind("partial"); setTouched(false); setAmount(0); }}>
+              <button type="button" aria-pressed={kind === "partial"} disabled={fullOnly} title={fullOnly ? "Цей кредит закривається лише повністю" : undefined} onClick={() => { setKind("partial"); setTouched(false); setAmount(0); }}>
                 Частковий платіж
               </button>
               <button type="button" aria-pressed={kind === "full"} onClick={() => { setKind("full"); setTouched(false); }}>
@@ -103,6 +108,9 @@ export function PaymentsStep({ input, update }: { input: PlanInput; update: Upda
               </button>
             </div>
           </div>
+          {fullOnly && (
+            <div className="quick-note">Цей кредит закривається лише повністю — часткові платежі недоступні.</div>
+          )}
           <NumField
             label={kind === "full" ? "Сума погашення" : "Сума платежу"}
             value={amount}
@@ -142,6 +150,7 @@ export function PaymentsStep({ input, update }: { input: PlanInput; update: Upda
                   <div className="status-head">
                     <div>
                       <strong className="display">{s.credit.name || "Кредит"}</strong>
+                      {s.credit.fullPayoffOnly && <span className="tag" style={{ marginLeft: 10 }}>лише повне закриття</span>}
                       <div className="muted" style={{ fontSize: 14 }}>
                         {done
                           ? `Погашено${s.paidOffDate ? ` ${formatDate(s.paidOffDate)}` : ""}`
@@ -157,9 +166,11 @@ export function PaymentsStep({ input, update }: { input: PlanInput; update: Upda
                   </div>
                   {!done && (
                     <div className="add-row" style={{ marginTop: 14 }}>
-                      <button className="btn ghost small" onClick={() => pick(s.credit.id, "partial")}>
-                        + Платіж
-                      </button>
+                      {!s.credit.fullPayoffOnly && (
+                        <button className="btn ghost small" onClick={() => pick(s.credit.id, "partial")}>
+                          + Платіж
+                        </button>
+                      )}
                       <button className="btn ghost small" onClick={() => pick(s.credit.id, "full")}>
                         Погасити повністю
                       </button>

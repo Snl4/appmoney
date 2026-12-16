@@ -15,7 +15,7 @@ export function NumField({
   unit = "₴",
   hint,
   min = 0,
-  max,
+  max = 1e10,
   step,
   decimals,
 }: {

@@ -4,8 +4,9 @@ import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } f
 import { buildCandidates, planSignature } from "@/lib/calc";
 import { localRecommendation } from "@/lib/explain";
 import { applyPayments } from "@/lib/payments";
-import { usePlanStore } from "@/lib/store";
+import { hasContent, usePlanStore } from "@/lib/store";
 import type { Candidate, Recommendation } from "@/lib/types";
+import { BackupBar } from "./BackupBar";
 import { Hero } from "./Hero";
 import { Result } from "./Result";
 import { PaymentsStep } from "./Payments";
@@ -29,8 +30,6 @@ export function Planner() {
   const [loading, setLoading] = useState(false);
   const plannerRef = useRef<HTMLDivElement>(null);
   const abortRef = useRef<AbortController | null>(null);
-  const fileRef = useRef<HTMLInputElement>(null);
-  const [message, setMessage] = useState<string | null>(null);
 
   const sig = useMemo(() => planSignature(input), [input]);
   const planInput = useMemo(() => applyPayments(input), [input]);
@@ -102,27 +101,6 @@ export function Planner() {
 
   useEffect(() => () => abortRef.current?.abort(), []);
 
-  const flash = (t: string) => {
-    setMessage(t);
-    setTimeout(() => setMessage(null), 4000);
-  };
-
-  const exportJson = () => {
-    const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = `vilno-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(a.href);
-  };
-
-  const onImport = async (file?: File) => {
-    if (!file) return;
-    if (file.size > 200_000) return flash("Файл завеликий.");
-    const ok = store.importState(await file.text());
-    flash(ok ? "Дані імпортовано." : "Не вдалося прочитати файл.");
-  };
-
   const idx = STEPS.findIndex((s) => s.id === step);
   const go = (id: StepId) => {
     setStep(id);
@@ -150,20 +128,39 @@ export function Planner() {
               <p>Заповніть кроки — і отримаєте рекомендацію, куди спрямувати кожну гривню.</p>
             </div>
             <div className="tools">
-              <button className="btn ghost small" onClick={store.loadSample}>Підставити приклад</button>
-              <button className="btn ghost small" onClick={exportJson}>Експорт</button>
-              <button className="btn ghost small" onClick={() => fileRef.current?.click()}>Імпорт</button>
+              <button
+                className="btn ghost small"
+                onClick={() => {
+                  if (hasContent(input) && !state.isSample && !confirm("Замінити ваші дані прикладом? Вашу поточну версію можна буде повернути кнопкою «Повернути попередню версію».")) return;
+                  store.loadSample();
+                }}
+              >
+                Підставити приклад
+              </button>
               <button
                 className="btn danger small"
                 onClick={() => {
-                  if (confirm("Видалити всі збережені дані з цього браузера?")) store.reset();
+                  if (confirm("Очистити всі дані? Попередню версію можна буде повернути кнопкою «Повернути попередню версію», але краще спершу зберегти копію у файл.")) store.reset();
                 }}
               >
                 Очистити
               </button>
-              <input ref={fileRef} type="file" accept="application/json" hidden onChange={(e) => { void onImport(e.target.files?.[0]); e.target.value = ""; }} />
             </div>
           </div>
+
+          <BackupBar
+            state={state}
+            savedAt={store.savedAt}
+            lastExportAt={store.lastExportAt}
+            hasBackup={store.hasBackup}
+            persisted={store.persisted}
+            issue={store.issue}
+            onExported={store.markExported}
+            onImport={store.importState}
+            onRestore={store.restoreBackup}
+            rescueRaw={store.rescueRaw}
+            onDismissIssue={store.dismissIssue}
+          />
 
           {state.isSample && (
             <div className="banner">
@@ -173,7 +170,6 @@ export function Planner() {
           {!store.storageOk && (
             <div className="banner">Браузер не дозволяє зберігати дані — зміни зникнуть після оновлення сторінки.</div>
           )}
-          {message && <div className="banner info" role="status">{message}</div>}
 
           <div className="steps" role="tablist" aria-label="Кроки">
             {STEPS.map((s, i) => (

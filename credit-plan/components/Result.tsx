@@ -191,7 +191,7 @@ export function Result({
               <ul className="list">
                 {steps.map((s, i) => (
                   <li key={i}>
-                    <span className="when">{formatDayMonth(s.date)}</span>
+                    <span className="when">{s.when ?? formatDayMonth(s.date)}</span>
                     <span className="what">
                       <strong>{s.title}</strong>
                       <span>{s.detail}</span>
@@ -203,7 +203,7 @@ export function Result({
             )}
             {plan.months[monthIdx] && (
               <p className="muted" style={{ marginTop: 14, fontSize: 14 }}>
-                Цього місяця також: життя {uah(plan.months[monthIdx].living)}, дорога {uah(plan.months[monthIdx].travel)}, відкладено {uah(plan.months[monthIdx].toBuffer + plan.months[monthIdx].toSink)}.
+                Цього місяця також: життя {uah(plan.months[monthIdx].living)}, дорога {uah(plan.months[monthIdx].travel)}, відкладено {uah(plan.months[monthIdx].toBuffer + plan.months[monthIdx].toSink + plan.months[monthIdx].toPot)}.
               </p>
             )}
           </div>
@@ -282,7 +282,7 @@ export function Result({
                     <td className="num">{uah(m.travel)}</td>
                     <td className="num">{uah(m.minTotal)}</td>
                     <td className="num">{uah(m.extraTotal)}</td>
-                    <td className="num">{uah(m.toBuffer + m.toSink)}</td>
+                    <td className="num">{uah(m.toBuffer + m.toSink + m.toPot)}</td>
                     <td className="num">{uah(m.debtEnd)}</td>
                   </tr>
                 ))}

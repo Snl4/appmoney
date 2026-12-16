@@ -5,6 +5,7 @@ import type { Candidate, PlanInput, Recommendation } from "./types";
 
 export interface PlanStep {
   date: string;
+  when?: string;
   title: string;
   detail: string;
   amount: number;
@@ -14,7 +15,16 @@ export function firstMonthSteps(input: PlanInput, plan: Candidate, monthIndex = 
   const row = plan.months[monthIndex];
   if (!row) return [];
   const name = (id: string) => input.credits.find((c) => c.id === id)?.name || "Кредит";
-  return row.payments
+  const reserve: PlanStep[] = Object.entries(row.potAdds)
+    .filter(([, v]) => v > 0)
+    .map(([id, v]) => ({
+      date: `${row.month}-01`,
+      when: "відкласти",
+      title: name(id),
+      amount: v,
+      detail: "накопичення на повне закриття — платежів за графіком немає",
+    }));
+  const lines = row.payments
     .filter((p) => p.minPaid + p.extraPaid > 0)
     .map((p) => ({
       date: p.date,
@@ -22,9 +32,12 @@ export function firstMonthSteps(input: PlanInput, plan: Candidate, monthIndex = 
       amount: p.minPaid + p.extraPaid,
       detail:
         p.extraPaid > 0
-          ? `обов'язковий ${uah(p.minPaid)} + дострокова частина ${uah(p.extraPaid)}${p.closed ? " — кредит закривається" : ""}`
+          ? p.minPaid > 0
+            ? `обов'язковий ${uah(p.minPaid)} + дострокова частина ${uah(p.extraPaid)}${p.closed ? " — кредит закривається" : ""}`
+            : `повне закриття одним платежем${p.closed ? " — кредит закривається" : ""}`
           : `обов'язковий платіж${p.closed ? " — останній" : ""}`,
     }));
+  return [...lines, ...reserve];
 }
 
 export function closingTimeline(input: PlanInput, plan: Candidate) {
@@ -114,6 +127,13 @@ export function localRecommendation(
   if (good) tips.push(`Є сенс погасити «${good.creditName}» достроково вже зараз: ${uah(good.cost)} дадуть економію близько ${uah(good.netSaving)}.`);
   const zero = input.credits.find((c) => c.apr === 0 && c.balance > 0);
   if (zero) tips.push(`«${zero.name || "Кредит"}» без відсотків — не поспішайте його гасити достроково, спершу закривайте дорожчі.`);
+  const fullOnlyCredits = input.credits.filter((c) => c.fullPayoffOnly && c.balance > 0);
+  for (const c of fullOnlyCredits) {
+    const idx = best.closeIndex[c.id];
+    tips.push(
+      `«${c.name || "Кредит"}» закривається лише повністю, без платежів за графіком: план відкладає на нього гроші${idx !== null && idx !== undefined ? ` і закриває у ${monthName(addMonths(start, idx))}` : ", але за такого бюджету закрити його не вдається"}.`,
+    );
+  }
   tips.push("Оновлюйте залишки після кожного платежу — план перераховується миттєво.");
 
   return {
