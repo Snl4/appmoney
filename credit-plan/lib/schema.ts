@@ -26,6 +26,18 @@ export const planInputSchema = z.object({
       }),
     )
     .max(30),
+  payments: z
+    .array(
+      z.object({
+        id: z.string().max(40),
+        creditId: z.string().max(40),
+        date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        amount: money,
+        kind: z.enum(["partial", "full"]),
+      }),
+    )
+    .max(600)
+    .default([]),
   living: z.array(z.object({ id: z.string().max(40), name, amount: money })).max(40),
   travel: z
     .array(

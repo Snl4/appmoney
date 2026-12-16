@@ -1,6 +1,7 @@
 "use client";
 
-import { livingTotal, totalDebt, totalMinPayments } from "@/lib/calc";
+import { livingTotal, totalMinPayments } from "@/lib/calc";
+import { creditStatus } from "@/lib/payments";
 import { addMonths, currentMonth, monthName } from "@/lib/dates";
 import { uah, uid } from "@/lib/format";
 import type { Credit, Goal, LivingItem, PlanInput, TravelItem } from "@/lib/types";
@@ -62,7 +63,8 @@ export function CreditsStep({ input, update }: { input: PlanInput; update: Updat
         { id: uid(), name: `Кредит ${i.credits.length + 1}`, balance: 0, apr: 0, minPayment: 0, dueDay: 10, prepayFeePct: 0 },
       ],
     }));
-  const remove = (id: string) => update((i) => ({ ...i, credits: i.credits.filter((c) => c.id !== id) }));
+  const remove = (id: string) =>
+    update((i) => ({ ...i, credits: i.credits.filter((c) => c.id !== id), payments: i.payments.filter((p) => p.creditId !== id) }));
   return (
     <section className="panel" aria-labelledby="t-credits">
       <div className="panel-title">
@@ -80,7 +82,12 @@ export function CreditsStep({ input, update }: { input: PlanInput; update: Updat
               </button>
             </div>
             <div className="row-fields">
-              <NumField label="Залишок боргу" value={c.balance} onChange={(n) => setCredit(c.id, { balance: n })} />
+              <NumField
+                label={input.payments.some((p) => p.creditId === c.id) ? "Початковий залишок" : "Залишок боргу"}
+                value={c.balance}
+                onChange={(n) => setCredit(c.id, { balance: n })}
+                hint={input.payments.some((p) => p.creditId === c.id) ? `Зараз після платежів: ${uah(creditStatus(c, input.payments).current)}` : undefined}
+              />
               <NumField label="Ставка річних" unit="%" decimals value={c.apr} max={500} onChange={(n) => setCredit(c.id, { apr: n })} />
               <NumField label="Мін. платіж / міс" value={c.minPayment} onChange={(n) => setCredit(c.id, { minPayment: n })} />
               <NumField label="День платежу" unit="число" min={1} max={31} value={c.dueDay} onChange={(n) => setCredit(c.id, { dueDay: Math.max(1, Math.round(n)) })} />
@@ -102,7 +109,7 @@ export function CreditsStep({ input, update }: { input: PlanInput; update: Updat
       {input.credits.length > 0 && (
         <div className="totalbar">
           <span>
-            Загальний борг <b>{uah(totalDebt(input.credits))}</b>
+            Загальний борг <b>{uah(input.credits.reduce((sum, c) => sum + creditStatus(c, input.payments).current, 0))}</b>
           </span>
           <span>
             Обов&apos;язкові платежі <b>{uah(totalMinPayments(input.credits))}</b> / міс

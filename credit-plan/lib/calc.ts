@@ -435,6 +435,7 @@ export function planSignature(input: PlanInput): string {
     input.credits.map((c) => [c.name, c.balance, c.apr, c.minPayment, c.dueDay, c.prepayFeePct]),
     input.living.map((l) => [l.name, l.amount]),
     input.travel.map((t) => [t.name, t.amount, t.month, t.repeat]),
+    (input.payments ?? []).map((p) => [p.creditId, p.date, p.amount, p.kind]),
   ]);
   let h = 5381;
   for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;

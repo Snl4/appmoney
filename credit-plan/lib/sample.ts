@@ -1,4 +1,5 @@
 import { addMonths, currentMonth } from "./dates";
+import { todayISO } from "./payments";
 import type { PlanInput } from "./types";
 
 export function sampleInput(): PlanInput {
@@ -24,6 +25,7 @@ export function sampleInput(): PlanInput {
       { id: "l3", name: "Транспорт і зв'язок", amount: 3500 },
       { id: "l4", name: "Інше щоденне", amount: 4500 },
     ],
+    payments: [{ id: "p1", creditId: "c1", date: todayISO(), amount: 3000, kind: "partial" }],
     travel: [
       { id: "t1", name: "Відпустка в Карпатах", amount: 18000, month: addMonths(start, 3), repeat: "once" },
       { id: "t2", name: "Паливо на поїздки до родини", amount: 2500, month: start, repeat: "monthly" },
@@ -44,5 +46,6 @@ export function emptyInput(): PlanInput {
     credits: [],
     living: [],
     travel: [],
+    payments: [],
   };
 }

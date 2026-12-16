@@ -2,6 +2,7 @@ import { generateText, Output } from "ai";
 import { z } from "zod";
 import { baselineMinimum, buildCandidates, earlyPayoffScenarios, validate } from "@/lib/calc";
 import { localRecommendation } from "@/lib/explain";
+import { applyPayments } from "@/lib/payments";
 import { requestSchema } from "@/lib/schema";
 import type { Candidate, PlanInput, Recommendation } from "@/lib/types";
 
@@ -71,7 +72,8 @@ export async function POST(req: Request) {
   }
   if (!parsed.success) return Response.json({ error: "Некоректні дані." }, { status: 400 });
 
-  const { input, inputHash } = parsed.data;
+  const { inputHash } = parsed.data;
+  const input = applyPayments(parsed.data.input);
   const candidates = buildCandidates(input);
   const fallback = (note: string): Recommendation => localRecommendation(input, candidates, inputHash, note);
 
